@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  orchestrator:
+    name: Orchestrator (NestJS)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: orchestrator
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Habilitar pnpm (versão do packageManager)
+        run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      # tsc + testes unitários + teste de fluxo MVP (em memória, sem infraestrutura externa)
+      - run: pnpm test
+
+  agents:
+    name: Agents (Python)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agents
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # sentence-transformers fica de fora de propósito: os testes não o importam (carga preguiçosa)
+      - run: pip install pytest "pydantic>=2,<3" "pydantic-settings>=2.8.1,<3" "httpx>=0.28.1,<1" "psycopg[binary]>=3.2.5,<4" "aio-pika>=9.5.5,<10" "jinja2>=3.1.6,<4"
+      - run: python -m pytest -q
