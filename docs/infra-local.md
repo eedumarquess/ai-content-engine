@@ -52,7 +52,11 @@ curl.exe http://localhost:11434/api/tags
 docker compose exec postgres psql -U app -d ai_content_engine -c "\dx"
 docker compose exec postgres psql -U app -d ai_content_engine -c "SELECT id, name, is_active FROM pipeline_presets;"
 docker compose exec postgres psql -U app -d ai_content_engine -c "SELECT doc_type, COUNT(*) FROM rag_documents GROUP BY doc_type;"
+powershell -ExecutionPolicy Bypass -File .\scripts\test-health.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\test-mvp-flow.ps1
 ```
+
+Os scripts em `scripts/` usam `/.env` por padrao, reaproveitam as credenciais bootstrap e validam os endpoints principais do MVP sem precisar montar manualmente os `curl`.
 
 ## Comandos manuais do banco
 

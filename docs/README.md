@@ -20,6 +20,7 @@ Este diretorio centraliza a documentacao do projeto e o historico da implementac
 - [Plano de acao do MVP](./plano-de-acao-mvp.md)
 - [Questionario de decisoes do MVP](./questionario-decisoes-mvp.md)
 - [Build guide completo](./ai-content-engine-steps.md)
+- [README principal](../README.md)
 
 ## Resumo rapido
 
@@ -40,6 +41,7 @@ Nesta etapa, o projeto ja conta com a fundacao operacional e de persistencia do 
 - telemetria por step exposta em `GET /generations/:id`
 - teste integrado cobrindo o fluxo principal do MVP
 - cache opcional do reranker `BAAI/bge-reranker-base`
+- scripts PowerShell para smoke test, fluxo funcional completo e execucao agregada das suites
 
 ## Convencoes
 

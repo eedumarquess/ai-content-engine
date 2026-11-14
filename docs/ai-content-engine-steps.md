@@ -160,6 +160,29 @@ flowchart TD
     Review --> Reranker
     Content --> PG
     Review --> PG
+
+    SOT["Source of truth:<br/>estado operacional, traces, custos,<br/>eventos e docs ficam persistidos em Postgres"]
+    DUPQ["Risco de duplicidade:<br/>mensageria + retry + recovery podem causar<br/>reentrega ou reprocessamento do mesmo step"]
+    DUPP["Risco de duplicidade:<br/>o mesmo fato pode existir em raw events<br/>e em projecoes futuras para retrieval"]
+    OUTBOX["Outbox aqui reduziria acoplamento:<br/>persistir intencao/evento no DB antes da publicacao<br/>para Rabbit e liberar replay seguro"]
+    REPLAY["Politica melhor de reprocessamento aqui:<br/>replay idempotente da DLQ por generation_id + step_name<br/>sem depender de operador ou fluxo manual"]
+
+    PG -.-> SOT
+    Rabbit -.-> DUPQ
+    PG -.-> DUPP
+    Orch -.-> OUTBOX
+    DLQ -.-> REPLAY
+
+    classDef sot fill:#E8F5E9,stroke:#2E7D32,color:#1B5E20
+    classDef risk fill:#FFF3E0,stroke:#EF6C00,color:#E65100
+    classDef improve fill:#E3F2FD,stroke:#1565C0,color:#0D47A1
+
+    class PG sot
+    class Rabbit risk
+    class Orch,DLQ improve
+    class SOT sot
+    class DUPQ,DUPP risk
+    class OUTBOX,REPLAY improve
 ```
 
 Notes:
@@ -169,6 +192,9 @@ Notes:
 - agents do not talk to each other directly
 - the same Postgres instance stores generation state, RAG docs, traces and costs
 - DLQ is part of the MVP, not a future improvement
+- source of truth for runtime state is Postgres; schema source of truth remains Pydantic v2 in Python
+- duplication risk is concentrated in queue-driven retries/recovery and in future projections derived from persisted raw events
+- an outbox between orchestrator and Rabbit plus replay tooling around DLQ would reduce coupling between persistence, publish and reprocessing
 
 ## 4. API contract and generation lifecycle
 
