@@ -337,7 +337,7 @@ export class GenerationsRepository {
       [
         input.generationId,
         input.stepName,
-        JSON.stringify(input.outputJson),
+        serializeNullableJsonb(input.outputJson),
         JSON.stringify(input.replyMetadata),
       ],
     );
@@ -367,8 +367,8 @@ export class GenerationsRepository {
       [
         input.generationId,
         input.stepName,
-        JSON.stringify(input.outputJson),
-        JSON.stringify(input.errorJson),
+        serializeNullableJsonb(input.outputJson),
+        serializeNullableJsonb(input.errorJson),
         JSON.stringify(input.replyMetadata),
       ],
     );
@@ -398,8 +398,8 @@ export class GenerationsRepository {
       [
         input.generationId,
         input.stepName,
-        JSON.stringify(input.outputJson),
-        JSON.stringify(input.errorJson),
+        serializeNullableJsonb(input.outputJson),
+        serializeNullableJsonb(input.errorJson),
         JSON.stringify(input.replyMetadata),
       ],
     );
@@ -419,7 +419,7 @@ export class GenerationsRepository {
             completed_at = now()
         WHERE id = $1
       `,
-      [generationId, JSON.stringify(resultJson)],
+      [generationId, serializeNullableJsonb(resultJson)],
     );
   }
 
@@ -437,7 +437,7 @@ export class GenerationsRepository {
             completed_at = now()
         WHERE id = $1
       `,
-      [generationId, JSON.stringify(errorJson)],
+      [generationId, serializeNullableJsonb(errorJson)],
     );
   }
 
@@ -475,4 +475,12 @@ async function rollbackQuietly(client: PoolClient): Promise<void> {
   } catch {
     // Ignore rollback failures so the original error is preserved.
   }
+}
+
+function serializeNullableJsonb(value: unknown): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  return JSON.stringify(value);
 }
