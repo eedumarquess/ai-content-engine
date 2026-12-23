@@ -7,9 +7,11 @@ from typing import Protocol
 try:
     from psycopg import AsyncConnection
     from psycopg.rows import dict_row
+    from psycopg.types.json import Jsonb
 except ModuleNotFoundError:  # pragma: no cover - exercised only in thin environments
     AsyncConnection = None
     dict_row = None
+    Jsonb = None
 
 from shared.llm import ModelPricing, estimate_cost_usd
 from shared.schemas import (
@@ -68,6 +70,10 @@ class TraceWriter:
             async with connection.transaction():
                 async with connection.cursor(row_factory=dict_row) as cursor:
                     payload = normalized_trace.model_dump(mode="json")
+                    # O psycopg não adapta dict e list para colunas jsonb sozinho.
+                    for column in ("retrieved_docs_preview", "output_json", "error_json"):
+                        if payload[column] is not None:
+                            payload[column] = Jsonb(payload[column])
                     await cursor.execute(
                         """
                         INSERT INTO llm_traces (
