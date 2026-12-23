@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from decimal import Decimal
 from datetime import datetime
-from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -246,8 +245,3 @@ def build_schema_documents() -> dict[str, dict[str, object]]:
         SCHEMA_ARTIFACT_FILENAMES["generation_document"]: GenerationDocumentV1.model_json_schema(),
         SCHEMA_ARTIFACT_FILENAMES["generation_status_response"]: GetGenerationResponse.model_json_schema(),
     }
-
-
-def get_schema_output_dir() -> Path:
-    repo_root = Path(__file__).resolve().parents[3]
-    return repo_root / "orchestrator" / "src" / "contracts" / "generated"

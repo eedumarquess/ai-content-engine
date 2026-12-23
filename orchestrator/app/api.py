@@ -1,0 +1,206 @@
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Annotated, Any
+from urllib.parse import parse_qsl
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+from psycopg_pool import AsyncConnectionPool
+from starlette.exceptions import HTTPException
+
+from app.auth import AuthService
+from app.config import Settings
+from app.database.connection import configure_connection
+from app.errors import ApiErrorsException
+from app.health import HealthService
+from app.pipeline import GenerationDispatcher, PipelineExecutor, recover_pending_generations
+from app.rabbit import RabbitDlqPublisher, RabbitRpcClient
+from app.repositories import (
+    GenerationsRepository,
+    PerformanceEventsRepository,
+    PipelinePresetsRepository,
+)
+from app.services.generations import GenerateService, GenerationsQueryService
+from app.services.performance import PerformanceEventsService
+
+MAX_BODY_BYTES = 100 * 1024
+BODY_TYPES = ("application/json", "application/x-www-form-urlencoded")
+
+
+class Utf8JSONResponse(JSONResponse):
+    # Como o Express. Sem o charset, o Windows PowerShell lê a resposta como Latin-1.
+    media_type = "application/json; charset=utf-8"
+
+
+@dataclass
+class Services:
+    auth: Any
+    generate: Any
+    query: Any
+    performance: Any
+    health: Any
+
+
+@asynccontextmanager
+async def build_services(settings: Settings) -> AsyncIterator[Services]:
+    pool = AsyncConnectionPool(
+        settings.database_url,
+        kwargs={"autocommit": True},
+        configure=configure_connection,
+        min_size=1,
+        max_size=10,
+        open=False,
+    )
+    rpc_client = RabbitRpcClient(settings.amqp_url)
+    dlq = RabbitDlqPublisher(settings.amqp_url, settings.step_dlq_queue)
+    health = HealthService(settings)
+    dispatcher: GenerationDispatcher | None = None
+
+    try:
+        await pool.open(wait=True)
+        await health.ensure_queues()
+        await rpc_client.start()
+        await dlq.start()
+
+        repository = GenerationsRepository(pool)
+        dispatcher = GenerationDispatcher(
+            PipelineExecutor(
+                model=settings.ollama_main_model,
+                repository=repository,
+                rpc_client=rpc_client,
+                dlq=dlq,
+            )
+        )
+        await recover_pending_generations(repository, dispatcher)
+
+        yield Services(
+            auth=AuthService(pool=pool, realm=settings.auth_realm),
+            generate=GenerateService(
+                presets=PipelinePresetsRepository(pool),
+                repository=repository,
+                dispatcher=dispatcher,
+            ),
+            query=GenerationsQueryService(repository),
+            performance=PerformanceEventsService(
+                repository=repository, events=PerformanceEventsRepository(pool)
+            ),
+            health=health,
+        )
+    finally:
+        if dispatcher is not None:
+            await dispatcher.close()
+        await rpc_client.close()
+        await dlq.close()
+        await pool.close()
+
+
+def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
+    """Passe `services` para montar o app sem infraestrutura (testes)."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if services is not None:
+            app.state.services = services
+            yield
+            return
+        assert settings is not None
+        async with build_services(settings) as built:
+            app.state.services = built
+            yield
+
+    app = FastAPI(
+        lifespan=lifespan,
+        default_response_class=Utf8JSONResponse,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    _register_error_handlers(app)
+    _register_routes(app)
+    return app
+
+
+async def current_user(request: Request) -> dict[str, str]:
+    auth = request.app.state.services.auth
+    return await auth.authenticate(request.headers.get("authorization"))
+
+
+User = Annotated[dict[str, str], Depends(current_user)]
+
+
+async def read_body(request: Request) -> object:
+    """Como o body parser do Express: sem corpo ou de outro tipo, None (o `undefined` de lá)."""
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    has_body = "content-length" in request.headers or "transfer-encoding" in request.headers
+    if content_type not in BODY_TYPES or not has_body:
+        return None
+
+    raw = await request.body()
+    if len(raw) > MAX_BODY_BYTES:
+        raise HTTPException(413, "request entity too large")
+
+    if content_type == "application/x-www-form-urlencoded":
+        return dict(parse_qsl(raw.decode("utf-8", errors="replace")))
+    if not raw:
+        return {}
+
+    try:
+        payload = json.loads(raw)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    if not isinstance(payload, (dict, list)):
+        raise HTTPException(400, "Invalid JSON body.")
+    return payload
+
+
+def _register_routes(app: FastAPI) -> None:
+    @app.post("/generate-content", status_code=202)
+    async def generate_content(request: Request, user: User) -> Any:
+        return await request.app.state.services.generate.create_generation(
+            user, await read_body(request)
+        )
+
+    @app.get("/generations/{generation_id}")
+    async def get_generation(request: Request, generation_id: str, user: User) -> Any:
+        return await request.app.state.services.query.get_generation(user, generation_id)
+
+    @app.post("/performance-events", status_code=201)
+    async def create_performance_event(request: Request, user: User) -> Any:
+        return await request.app.state.services.performance.create_event(
+            user, await read_body(request)
+        )
+
+    @app.get("/health/live")
+    async def live(request: Request) -> Any:
+        return request.app.state.services.health.liveness()
+
+    @app.get("/health/ready")
+    async def ready(request: Request) -> Any:
+        payload = await request.app.state.services.health.readiness()
+        return Utf8JSONResponse(payload, status_code=200 if payload["status"] == "ok" else 503)
+
+
+def _register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(ApiErrorsException)
+    async def api_errors(_: Request, error: ApiErrorsException) -> JSONResponse:
+        return Utf8JSONResponse(error.payload, status_code=error.status_code, headers=error.headers)
+
+    @app.exception_handler(HTTPException)
+    async def http_errors(request: Request, error: HTTPException) -> JSONResponse:
+        # Formato padrão do NestJS; método não permitido também é 404 nele.
+        status = 404 if error.status_code == 405 else error.status_code
+        message = error.detail
+        if status == 404:
+            message = f"Cannot {request.method} {request.url.path}"
+        reason = {400: "Bad Request", 404: "Not Found", 413: "Payload Too Large"}.get(status)
+        return Utf8JSONResponse(
+            {"message": message, "error": reason, "statusCode": status}, status_code=status
+        )
+
+    @app.exception_handler(Exception)
+    async def unexpected(_: Request, __: Exception) -> JSONResponse:
+        return Utf8JSONResponse(
+            {"statusCode": 500, "message": "Internal server error"}, status_code=500
+        )

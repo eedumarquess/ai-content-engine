@@ -7,21 +7,20 @@ on:
 
 jobs:
   orchestrator:
-    name: Orchestrator (NestJS)
+    name: Orchestrator (Python)
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: orchestrator
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: 22
-      - name: Habilitar pnpm (versão do packageManager)
-        run: corepack enable
-      - run: pnpm install --frozen-lockfile
-      # tsc + testes unitários + teste de fluxo MVP (em memória, sem infraestrutura externa)
-      - run: pnpm test
+          python-version: "3.12"
+      - run: pip install uv
+      - run: uv sync --frozen
+      # testes unitários + fluxo MVP em memória, sem infraestrutura externa
+      - run: uv run pytest -q
 
   agents:
     name: Agents (Python)

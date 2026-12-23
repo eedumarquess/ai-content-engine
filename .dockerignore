@@ -1,0 +1,7 @@
+# Contexto do build do orchestrator (a raiz do repositorio): so entra o que o Dockerfile copia.
+*
+!orchestrator/pyproject.toml
+!orchestrator/uv.lock
+!orchestrator/app
+!agents/shared
+**/__pycache__

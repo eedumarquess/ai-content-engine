@@ -1,19 +1,21 @@
-FROM node:22-bookworm-slim
+# Contexto de build: a raiz do repositorio (os contratos ficam em agents/shared).
+FROM python:3.12-slim
 
-ENV PNPM_HOME=/pnpm
-ENV PATH=$PNPM_HOME:$PATH
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-RUN corepack enable
+RUN python -m pip install --no-cache-dir uv
 
-COPY package.json pnpm-lock.yaml nest-cli.json tsconfig.json ./
-RUN pnpm install --frozen-lockfile
+COPY orchestrator/pyproject.toml orchestrator/uv.lock ./
+RUN uv sync --frozen --no-dev
 
-COPY src ./src
-RUN pnpm build
+ENV PATH=/app/.venv/bin:$PATH
+
+COPY agents/shared ./shared
+COPY orchestrator/app ./app
 
 EXPOSE 3000
 
-CMD ["node", "dist/main.js"]
-
+CMD ["python", "-m", "app"]

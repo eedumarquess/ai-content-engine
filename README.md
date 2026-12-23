@@ -1,6 +1,6 @@
 # AI Content Engine
 
-MVP local de geracao de conteudo com orquestracao em NestJS, pipeline fixo `content -> review`, agents Python, RabbitMQ, Postgres + `pgvector`, Ollama e tracing completo por step.
+MVP local de geracao de conteudo com orquestracao em Python (FastAPI), pipeline fixo `content -> review`, agents Python, RabbitMQ, Postgres + `pgvector`, Ollama e tracing completo por step.
 
 ## MVP atual
 
@@ -14,7 +14,7 @@ MVP local de geracao de conteudo com orquestracao em NestJS, pipeline fixo `cont
 
 ## Componentes
 
-- `orchestrator/`: API NestJS, auth, execucao do pipeline, retries, DLQ e persistencia
+- `orchestrator/`: API FastAPI, auth, execucao do pipeline, retries, DLQ e persistencia; usa os contratos de `agents/shared`
 - `agents/`: workers Python, retrieval, reranker, repair e prompts versionados
 - `infra/`: bootstrap de Postgres, RabbitMQ, Ollama e cache do reranker
 - `scripts/`: scripts de reproducao funcional e execucao das suites de teste
@@ -38,6 +38,23 @@ powershell -ExecutionPolicy Bypass -File .\scripts\test-health.ps1
 ```
 
 O preset global seedado para o fluxo principal e `content_review_v1` com UUID fixo `c7d7f8a1-5e54-4fb3-9a9a-0c0a9fd0f7d1`.
+
+## Desenvolvimento local sem build de imagens
+
+Postgres e RabbitMQ rodam em containers com imagens prontas; o orquestrador e os workers rodam direto na maquina. Depois de mudar o codigo basta reiniciar o processo.
+
+Requisitos: Docker (no Windows ou dentro do WSL), Python com `uv` (`python -m pip install --user uv`) e, de preferencia, o Ollama instalado no Windows para usar a GPU. Sem ele, o script sobe o Ollama em container.
+
+```powershell
+.\scripts\dev.ps1 up                    # prepara o que faltar, sobe tudo e espera ficar pronto
+.\scripts\dev.ps1 restart orchestrator  # ou content, review
+.\scripts\dev.ps1 status
+.\scripts\dev.ps1 logs content
+.\scripts\dev.ps1 test
+.\scripts\dev.ps1 down                  # -Infra para tambem os containers
+```
+
+Os logs ficam em `.dev/logs/`. O `.env` continua o mesmo: o script usa as variaveis `*_LOCAL`.
 
 ## Credenciais e endpoints
 
@@ -82,7 +99,7 @@ Tests do orchestrator:
 
 ```powershell
 Push-Location .\orchestrator
-corepack pnpm test
+uv run pytest -q
 Pop-Location
 ```
 

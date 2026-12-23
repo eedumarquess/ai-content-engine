@@ -1,0 +1,25 @@
+[project]
+name = "ai-content-engine-orchestrator"
+version = "0.1.0"
+description = "HTTP API and pipeline orchestrator for AI Content Engine"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "aio-pika>=9.5.5,<10",
+  "fastapi>=0.115,<1",
+  "httpx>=0.28.1,<1",
+  "psycopg[binary,pool]>=3.2.5,<4",
+  "pydantic>=2,<3",
+  "pydantic-settings>=2.8.1,<3",
+  "uvicorn>=0.34,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<9"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+# shared/ (contratos e schemas) vive em agents/ e é usado pelos dois lados.
+pythonpath = [".", "../agents"]
+testpaths = ["tests"]
