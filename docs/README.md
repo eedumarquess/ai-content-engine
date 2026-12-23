@@ -26,7 +26,7 @@ Este diretorio centraliza a documentacao do projeto e o historico da implementac
 
 Nesta etapa, o projeto ja conta com a fundacao operacional e de persistencia do MVP:
 
-- `docker-compose` para Postgres, RabbitMQ, Ollama, orchestrator NestJS e workers Python
+- `docker-compose` para Postgres, RabbitMQ, Ollama, orchestrator Python (FastAPI) e workers Python
 - bootstrap one-shot dos modelos `qwen2.5:7b`, `qwen2.5:3b` e `nomic-embed-text`
 - bootstrap one-shot de banco com migrations, seed e verify
 - schema inicial do MVP com `users`, `pipeline_presets`, `generations`, `generation_steps`, `rag_documents`, `llm_traces`, `generation_costs` e `performance_events`
@@ -49,7 +49,7 @@ Nesta etapa, o projeto ja conta com a fundacao operacional e de persistencia do 
 - A documentacao de implementacao fica em `docs/parte-1-alteracoes.md`
 - A implementacao da persistencia base fica em `docs/parte-2-alteracoes.md`
 - A implementacao do contrato global e endpoints do MVP fica em `docs/parte-3-alteracoes.md`
-- A implementacao do orchestrator NestJS fica em `docs/parte-4-alteracoes.md`
+- O historico da primeira implementacao do orchestrator, em NestJS, fica em `docs/parte-4-alteracoes.md`; hoje ele e em Python
 - A implementacao da shared layer dos agents Python fica em `docs/parte-5-alteracoes.md`
 - A implementacao do `content_agent` fica em `docs/parte-6-alteracoes.md`
 - A implementacao do `review_agent` fica em `docs/parte-7-alteracoes.md`

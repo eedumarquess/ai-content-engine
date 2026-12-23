@@ -17,7 +17,10 @@ Import-ProjectEnv
 $projectRoot = Split-Path -Parent $PSScriptRoot
 
 if (-not $SkipOrchestrator) {
-    Invoke-CommandStep -Executable "corepack" -Arguments @("pnpm", "test") -WorkingDirectory (Join-Path $projectRoot "orchestrator")
+    # O uv instalado via pip costuma ficar fora do PATH.
+    $uv = if (Get-Command uv -ErrorAction SilentlyContinue) { @("uv") } else { @("python", "-m", "uv") }
+    $uvArguments = @($uv | Select-Object -Skip 1) + @("run", "pytest", "-q")
+    Invoke-CommandStep -Executable $uv[0] -Arguments $uvArguments -WorkingDirectory (Join-Path $projectRoot "orchestrator")
 }
 
 if (-not $SkipAgents) {

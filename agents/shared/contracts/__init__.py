@@ -9,7 +9,6 @@ from .generation_v1 import (
     GetGenerationResponse,
     SCHEMA_VERSION,
     build_schema_documents,
-    get_schema_output_dir,
 )
 
 __all__ = [
@@ -23,5 +22,4 @@ __all__ = [
     "GetGenerationResponse",
     "SCHEMA_VERSION",
     "build_schema_documents",
-    "get_schema_output_dir",
 ]

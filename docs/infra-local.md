@@ -1,6 +1,6 @@
 # Infra local do MVP
 
-Esta etapa sobe a base executavel do AI Content Engine em Docker Desktop, com Postgres, RabbitMQ, Ollama, um orchestrator NestJS minimo e dois workers Python minimos.
+Esta etapa sobe a base executavel do AI Content Engine em Docker Desktop, com Postgres, RabbitMQ, Ollama, um orchestrator Python (FastAPI) e dois workers Python. Para rodar o codigo sem rebuild de imagens, veja "Desenvolvimento local" no [README](../README.md).
 
 ## Documentacao relacionada
 
@@ -69,7 +69,7 @@ docker compose run --rm db-bootstrap
 Para validar manualmente o bootstrap dentro do `orchestrator`:
 
 ```powershell
-docker compose run --rm orchestrator node dist/database/cli/verify.js
+docker compose run --rm orchestrator python -m app.database.cli verify
 ```
 
 ## RabbitMQ management

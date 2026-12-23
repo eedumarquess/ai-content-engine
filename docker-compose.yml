@@ -83,7 +83,8 @@ services:
 
   db-bootstrap:
     build:
-      context: ./orchestrator
+      context: .
+      dockerfile: orchestrator/Dockerfile
     restart: "no"
     depends_on:
       postgres:
@@ -93,8 +94,10 @@ services:
       ollama-model-init:
         condition: service_completed_successfully
     command:
-      - node
-      - dist/database/cli/bootstrap.js
+      - python
+      - -m
+      - app.database.cli
+      - bootstrap
     environment:
       NODE_ENV: ${NODE_ENV}
       ORCHESTRATOR_PORT: ${ORCHESTRATOR_PORT}
@@ -114,7 +117,8 @@ services:
 
   orchestrator:
     build:
-      context: ./orchestrator
+      context: .
+      dockerfile: orchestrator/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:
@@ -148,7 +152,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - node -e "fetch('http://127.0.0.1:3000/health/ready').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))"
+        - python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health/ready', timeout=10)"
       interval: 15s
       timeout: 10s
       retries: 10
