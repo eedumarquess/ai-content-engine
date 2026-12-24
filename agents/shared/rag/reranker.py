@@ -21,6 +21,7 @@ class LocalReranker:
         self.batch_size = batch_size
         self._cross_encoder = cross_encoder
         self._load_lock = threading.Lock()
+        self._predict_lock = threading.Lock()
 
     async def rerank(
         self,
@@ -34,12 +35,7 @@ class LocalReranker:
 
         model = await asyncio.to_thread(self._get_model)
         pairs = [(query, document.content) for document in documents]
-        raw_scores = await asyncio.to_thread(
-            model.predict,
-            pairs,
-            batch_size=self.batch_size,
-            show_progress_bar=False,
-        )
+        raw_scores = await asyncio.to_thread(self._predict, model, pairs)
 
         reranked = [
             RerankedDocument(
@@ -50,6 +46,11 @@ class LocalReranker:
         ]
         reranked.sort(key=lambda document: document.rerank_score, reverse=True)
         return reranked[: max(top_k, 0)]
+
+    def _predict(self, model: CrossEncoder, pairs: list[tuple[str, str]]) -> Sequence[float]:
+        # content e review dividem o modelo; o tokenizador não é thread-safe.
+        with self._predict_lock:
+            return model.predict(pairs, batch_size=self.batch_size, show_progress_bar=False)
 
     def _get_model(self) -> CrossEncoder:
         if self._cross_encoder is not None:

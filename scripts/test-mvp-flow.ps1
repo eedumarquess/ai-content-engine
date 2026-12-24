@@ -62,7 +62,7 @@ Falha ao criar a geracao em $BaseUrl/generate-content, mas o healthcheck respond
 Isso normalmente indica que o orchestrator em execucao esta com build antigo e so expoe as rotas de health.
 
 Rebuild recomendado:
-docker compose up --build -d orchestrator content-worker review-worker db-bootstrap
+docker compose up --build -d orchestrator db-bootstrap
 
 Se o problema persistir, confira as rotas carregadas:
 docker compose logs --tail=100 orchestrator

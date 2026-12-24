@@ -1,6 +1,6 @@
 # Infra local do MVP
 
-Esta etapa sobe a base executavel do AI Content Engine em Docker Desktop, com Postgres, RabbitMQ, Ollama, um orchestrator Python (FastAPI) e dois workers Python. Para rodar o codigo sem rebuild de imagens, veja "Desenvolvimento local" no [README](../README.md).
+Esta etapa sobe a base executavel do AI Content Engine em Docker Desktop, com Postgres, Ollama e a aplicacao Python (FastAPI, que executa os passos `content` e `review`). Para rodar o codigo sem rebuild de imagens, veja "Desenvolvimento local" no [README](../README.md).
 
 ## Documentacao relacionada
 
@@ -21,7 +21,7 @@ Esta etapa sobe a base executavel do AI Content Engine em Docker Desktop, com Po
 - O contrato versionado fica em `/.env.example`
 - O compose local usa `/.env`
 - Os valores default sao locais e servem apenas para desenvolvimento
-- Se alguma porta host ja estiver ocupada, ajuste `POSTGRES_HOST_PORT`, `RABBITMQ_AMQP_HOST_PORT`, `RABBITMQ_MANAGEMENT_HOST_PORT`, `OLLAMA_HOST_PORT` ou `ORCHESTRATOR_HOST_PORT` no `/.env`
+- Se alguma porta host ja estiver ocupada, ajuste `POSTGRES_HOST_PORT`, `OLLAMA_HOST_PORT` ou `ORCHESTRATOR_HOST_PORT` no `/.env`
 
 ## Subida padrao em CPU
 
@@ -31,7 +31,7 @@ docker compose up --build -d
 
 O primeiro bootstrap pode demorar varios minutos porque `ollama-model-init` vai baixar `qwen2.5:7b`, `qwen2.5:3b` e `nomic-embed-text`.
 
-Depois que os modelos estiverem prontos, o servico one-shot `db-bootstrap` aplica migrations, cria o admin bootstrap, seeda `persona`, `knowledge` e `content_review_v1`, gera embeddings reais e valida o resultado antes de liberar `orchestrator` e workers.
+Depois que os modelos estiverem prontos, o servico one-shot `db-bootstrap` aplica migrations, cria o admin bootstrap, seeda `persona`, `knowledge` e `content_review_v1`, gera embeddings reais e valida o resultado antes de liberar o `orchestrator`.
 
 ## Subida com GPU opcional
 
@@ -72,15 +72,9 @@ Para validar manualmente o bootstrap dentro do `orchestrator`:
 docker compose run --rm orchestrator python -m app.database.cli verify
 ```
 
-## RabbitMQ management
-
-- URL: `http://localhost:15672`
-- Usuario default: `app`
-- Senha default: `app`
-
 ## Provisionamento opcional do reranker
 
-O reranker `BAAI/bge-reranker-base` fica dentro dos workers, usando o volume `hf_cache`. Para preaquecer esse cache:
+O reranker `BAAI/bge-reranker-base` roda dentro da aplicacao, usando o volume `hf_cache`. Para preaquecer esse cache:
 
 ```powershell
 docker compose --profile manual run --rm reranker-cache-init
@@ -102,9 +96,9 @@ As migrations e os seeds continuam idempotentes. Se voce recriar apenas o `db-bo
 
 ## Falhas esperadas
 
-- Se `rabbitmq` cair, `/health/ready` do orchestrator retorna `503`
+- Se o Postgres cair, `/health/ready` do orchestrator retorna `503`
 - Se um dos modelos do Ollama nao estiver disponivel, `/health/ready` retorna `503`
-- Se `DATABASE_URL`, `AMQP_URL`, `OLLAMA_BASE_URL` ou `RERANKER_MODEL` estiverem ausentes, os containers de app falham cedo
+- Se `DATABASE_URL`, `OLLAMA_BASE_URL` ou `RERANKER_MODEL` estiverem ausentes, os containers de app falham cedo
 
 ## Licencas
 

@@ -4,4 +4,7 @@
 !orchestrator/uv.lock
 !orchestrator/app
 !agents/shared
+!agents/content_agent
+!agents/review_agent
+!agents/prompts
 **/__pycache__

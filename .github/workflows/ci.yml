@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  orchestrator:
-    name: Orchestrator (Python)
+  tests:
+    name: Tests (Python)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -19,20 +19,5 @@ jobs:
           python-version: "3.12"
       - run: pip install uv
       - run: uv sync --frozen
-      # testes unitários + fluxo MVP em memória, sem infraestrutura externa
+      # orquestrador e agents, sem infraestrutura externa
       - run: uv run pytest -q
-
-  agents:
-    name: Agents (Python)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: agents
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      # sentence-transformers fica de fora de propósito: os testes não o importam (carga preguiçosa)
-      - run: pip install pytest "pydantic>=2,<3" "pydantic-settings>=2.8.1,<3" "httpx>=0.28.1,<1" "psycopg[binary]>=3.2.5,<4" "aio-pika>=9.5.5,<10" "jinja2>=3.1.6,<4"
-      - run: python -m pytest -q

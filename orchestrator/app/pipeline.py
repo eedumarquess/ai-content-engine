@@ -1,7 +1,6 @@
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 from psycopg import AsyncConnection
@@ -9,7 +8,7 @@ from psycopg import AsyncConnection
 from app import contracts
 from app.errors import api_error, error_response
 from app.presets import is_pipeline_preset_definition
-from app.rabbit import RpcTimeoutError, is_step_rpc_reply, normalize_reply_metadata
+from app.steps import StepTimeoutError, normalize_reply_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -25,11 +24,10 @@ class StepFailure:
 
 
 class PipelineExecutor:
-    def __init__(self, *, model: str, repository: Any, rpc_client: Any, dlq: Any) -> None:
+    def __init__(self, *, model: str, repository: Any, runner: Any) -> None:
         self._model = model
         self._repository = repository
-        self._rpc_client = rpc_client
-        self._dlq = dlq
+        self._runner = runner
 
     async def execute(self, generation_id: str) -> None:
         async with self._repository.connect() as connection:
@@ -97,7 +95,6 @@ class PipelineExecutor:
         record: dict[str, Any],
     ) -> bool:
         name = definition["name"]
-        queue = definition["queue"]
         timeout_ms = definition["timeout_ms"]
         previous: StepFailure | None = None
         if record["status"] == "dlq":
@@ -121,21 +118,17 @@ class PipelineExecutor:
             correlation_id = f"{generation['id']}:{name}:attempt_{attempt}"
             tracking = {
                 "correlation_id": correlation_id,
-                "queue": queue,
                 "timeout_ms": timeout_ms,
                 "attempt_count": attempt,
             }
 
             try:
-                reply = await self._rpc_client.send_rpc(
-                    queue,
-                    self._build_rpc_request(generation, name, input_json),
+                reply = await self._runner.run_step(
+                    definition["agent"],
+                    self._build_step_request(generation, name, input_json),
                     correlation_id=correlation_id,
                     timeout_ms=timeout_ms,
                 )
-                if not is_step_rpc_reply(reply):
-                    raise RuntimeError("Worker reply does not match the RPC contract.")
-
                 metadata = {**normalize_reply_metadata(reply["reply_metadata"]), **tracking}
                 if reply["ok"]:
                     output_json = contracts.ensure_generation_document(reply["output_json"])
@@ -150,7 +143,7 @@ class PipelineExecutor:
 
                 previous = StepFailure(reply["error_json"], reply["output_json"], metadata)
             except Exception as error:
-                code = "step_timeout" if isinstance(error, RpcTimeoutError) else "step_failed"
+                code = "step_timeout" if isinstance(error, StepTimeoutError) else "step_failed"
                 previous = StepFailure(
                     error_response(api_error(code, str(error) or "Step execution failed.")),
                     None,
@@ -174,7 +167,6 @@ class PipelineExecutor:
                     "correlation_id": (
                         f"{generation['id']}:{name}:attempt_{record['attempt_count']}"
                     ),
-                    "queue": queue,
                     "timeout_ms": timeout_ms,
                     "attempt_count": record["attempt_count"],
                 },
@@ -188,31 +180,15 @@ class PipelineExecutor:
             error_json=previous.error_json,
             reply_metadata=previous.reply_metadata,
         )
-        attempts = previous.reply_metadata.get("attempt_count")
-        await self._dlq.publish_terminal_failure(
-            {
-                "generation_id": generation["id"],
-                "user_id": generation["user_id"],
-                "pipeline_preset_id": generation["pipeline_preset_id"] or "",
-                "step_name": name,
-                "queue": queue,
-                "attempt_count": attempts if isinstance(attempts, int) else 0,
-                "correlation_id": str(previous.reply_metadata.get("correlation_id") or ""),
-                "input_json": self._build_step_input(generation, name),
-                "output_json": previous.output_json,
-                "error_json": previous.error_json,
-                "reply_metadata": previous.reply_metadata,
-                "failed_at": datetime.now(UTC)
-                .isoformat(timespec="milliseconds")
-                .replace("+00:00", "Z"),
-            }
+        logger.error(
+            "Step %s of generation %s exhausted its attempts.", name, generation["id"]
         )
         await self._repository.fail_generation(
             connection, generation["id"], previous.error_json
         )
         return False
 
-    def _build_rpc_request(
+    def _build_step_request(
         self, generation: dict[str, Any], step_name: str, input_json: dict[str, Any]
     ) -> dict[str, Any]:
         return {
