@@ -234,7 +234,12 @@ def test_error_shapes():
         assert empty.json()["errors"][0]["message"] == "must be object"
 
         fieldless = client.post("/generate-content", headers=basic(), json={})
-        assert [item["field"] for item in fieldless.json()["errors"]] == ["undefined"] * 4
+        assert [item["field"] for item in fieldless.json()["errors"]] == [
+            "topic",
+            "platform",
+            "format",
+            "pipeline_preset_id",
+        ]
 
         no_event = client.post("/performance-events", headers=basic())
         assert no_event.json()["errors"][0] == {
