@@ -190,6 +190,10 @@ class FakeEvents:
         return EVENT_ID
 
 
+async def fake_embed(_text: str) -> list[float]:
+    return [0.1, 0.2]
+
+
 class FakeDlq:
     def __init__(self) -> None:
         self.published: list[dict] = []

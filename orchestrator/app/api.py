@@ -1,5 +1,5 @@
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any
@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException
 from app.auth import AuthService
 from app.config import Settings
 from app.database.connection import configure_connection
+from app.database.ollama import embed_text
 from app.errors import ApiErrorsException
 from app.health import HealthService
 from app.pipeline import GenerationDispatcher, PipelineExecutor, recover_pending_generations
@@ -41,6 +42,21 @@ class Services:
     query: Any
     performance: Any
     health: Any
+
+
+def build_embedder(settings: Settings) -> Callable[[str], Awaitable[list[float]]]:
+    async def embed(text: str) -> list[float]:
+        embedding = await embed_text(
+            settings.ollama_base_url, settings.ollama_embed_model, text, timeout=30.0
+        )
+        if len(embedding) != settings.embedding_dim:
+            raise RuntimeError(
+                f"Embedding dimension mismatch. Expected {settings.embedding_dim}, "
+                f"received {len(embedding)}."
+            )
+        return embedding
+
+    return embed
 
 
 @asynccontextmanager
@@ -84,7 +100,9 @@ async def build_services(settings: Settings) -> AsyncIterator[Services]:
             ),
             query=GenerationsQueryService(repository),
             performance=PerformanceEventsService(
-                repository=repository, events=PerformanceEventsRepository(pool)
+                repository=repository,
+                events=PerformanceEventsRepository(pool),
+                embed=build_embedder(settings),
             ),
             health=health,
         )

@@ -48,9 +48,8 @@ def parse_generate_content_request(payload: object) -> dict[str, Any]:
             data[field] = data[field].strip()
     data.setdefault("persona_id", None)
 
-    # O Node informava "undefined" como nome do campo ausente; mantido no porte.
     problems: list[tuple[str, str | None]] = [
-        ("Field is required.", "undefined")
+        ("Field is required.", field)
         for field in REQUIRED_FIELDS
         if field not in data
     ]

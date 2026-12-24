@@ -23,6 +23,7 @@ from fakes import (
     FakeRepository,
     FakeRpc,
     document,
+    fake_embed,
     generation,
     step_row,
 )
@@ -69,7 +70,9 @@ def build(repository: FakeRepository):
             presets=FakePresets(), repository=repository, dispatcher=dispatcher
         ),
         query=GenerationsQueryService(repository),
-        performance=PerformanceEventsService(repository=repository, events=events),
+        performance=PerformanceEventsService(
+            repository=repository, events=events, embed=fake_embed
+        ),
         health=health,
     )
     return create_app(services=services), dispatcher, events, health
@@ -234,7 +237,12 @@ def test_error_shapes():
         assert empty.json()["errors"][0]["message"] == "must be object"
 
         fieldless = client.post("/generate-content", headers=basic(), json={})
-        assert [item["field"] for item in fieldless.json()["errors"]] == ["undefined"] * 4
+        assert [item["field"] for item in fieldless.json()["errors"]] == [
+            "topic",
+            "platform",
+            "format",
+            "pipeline_preset_id",
+        ]
 
         no_event = client.post("/performance-events", headers=basic())
         assert no_event.json()["errors"][0] == {

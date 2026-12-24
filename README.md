@@ -6,7 +6,7 @@ MVP local de geracao de conteudo com orquestracao em Python (FastAPI), pipeline 
 
 - API assincrona com `POST /generate-content` e retorno imediato de `generation_id`
 - consulta de status e resultado por `GET /generations/:id`
-- ingestao autenticada de performance por `POST /performance-events`
+- ingestao autenticada de performance por `POST /performance-events`; cada evento vira documento de RAG do dono e alimenta as proximas geracoes (so a medicao mais recente de cada post)
 - pipeline preset global `content_review_v1`
 - retrieval + rerank + repair loop em `content_agent` e `review_agent`
 - tracing, custo, latencia e metadados tecnicos persistidos no banco

@@ -4,14 +4,21 @@ from typing import Any
 import httpx
 
 
-async def embed_text(base_url: str, model: str, text: str) -> list[float]:
+def to_vector_literal(embedding: list[float]) -> str:
+    """Formato de texto que o pgvector aceita em `%s::vector`."""
+    return "[" + ",".join(repr(float(value)) for value in embedding) + "]"
+
+
+async def embed_text(
+    base_url: str, model: str, text: str, timeout: float = 300.0
+) -> list[float]:
     attempts = [
         ("/api/embed", {"model": model, "input": text}),
         ("/api/embeddings", {"model": model, "prompt": text}),
     ]
     errors: list[str] = []
 
-    async with httpx.AsyncClient(timeout=300.0) as client:
+    async with httpx.AsyncClient(timeout=timeout) as client:
         for path, body in attempts:
             response = await client.post(f"{base_url.rstrip('/')}{path}", json=body)
             if not response.is_success:
