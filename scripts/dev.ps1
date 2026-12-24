@@ -217,7 +217,10 @@ function Stop-DevService {
 
     $process = Get-DevProcess $Name
     if ($process) {
-        Invoke-Checked $Root taskkill @("/T", "/F", "/PID", "$($process.Id)") | Out-Null
+        # O taskkill /T devolve erro quando um filho sai sozinho no meio; so e falha
+        # se o processo continuar vivo.
+        try { Invoke-Checked $Root taskkill @("/T", "/F", "/PID", "$($process.Id)") | Out-Null }
+        catch { if (-not $process.WaitForExit(10000)) { throw } }
         $process.WaitForExit(10000) | Out-Null
         Write-Host "$Name parado."
     }
