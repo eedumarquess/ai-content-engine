@@ -20,30 +20,6 @@ services:
       retries: 10
       start_period: 10s
 
-  rabbitmq:
-    image: rabbitmq:4.2-management
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
-      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST}
-    ports:
-      - "${RABBITMQ_AMQP_HOST_PORT:-5672}:5672"
-      - "${RABBITMQ_MANAGEMENT_HOST_PORT:-15672}:15672"
-    volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
-      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
-    healthcheck:
-      test:
-        - CMD
-        - rabbitmq-diagnostics
-        - -q
-        - ping
-      interval: 10s
-      timeout: 10s
-      retries: 10
-      start_period: 20s
-
   ollama:
     image: ollama/ollama
     restart: unless-stopped
@@ -102,15 +78,14 @@ services:
       NODE_ENV: ${NODE_ENV}
       ORCHESTRATOR_PORT: ${ORCHESTRATOR_PORT}
       DATABASE_URL: ${DATABASE_URL}
-      AMQP_URL: ${AMQP_URL}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL}
       OLLAMA_MAIN_MODEL: ${OLLAMA_MAIN_MODEL}
       OLLAMA_REPAIR_MODEL: ${OLLAMA_REPAIR_MODEL}
       OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL}
       EMBEDDING_DIM: ${EMBEDDING_DIM}
-      CONTENT_RPC_QUEUE: ${CONTENT_RPC_QUEUE}
-      REVIEW_RPC_QUEUE: ${REVIEW_RPC_QUEUE}
-      STEP_DLQ_QUEUE: ${STEP_DLQ_QUEUE}
+      RERANKER_MODEL: ${RERANKER_MODEL}
+      HF_HOME: ${HF_HOME}
+      TRANSFORMERS_CACHE: ${TRANSFORMERS_CACHE}
       AUTH_REALM: ${AUTH_REALM}
       AUTH_BOOTSTRAP_ADMIN_EMAIL: ${AUTH_BOOTSTRAP_ADMIN_EMAIL}
       AUTH_BOOTSTRAP_ADMIN_PASSWORD: ${AUTH_BOOTSTRAP_ADMIN_PASSWORD}
@@ -123,8 +98,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
       ollama:
         condition: service_healthy
       ollama-model-init:
@@ -135,20 +108,21 @@ services:
       NODE_ENV: ${NODE_ENV}
       ORCHESTRATOR_PORT: ${ORCHESTRATOR_PORT}
       DATABASE_URL: ${DATABASE_URL}
-      AMQP_URL: ${AMQP_URL}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL}
       OLLAMA_MAIN_MODEL: ${OLLAMA_MAIN_MODEL}
       OLLAMA_REPAIR_MODEL: ${OLLAMA_REPAIR_MODEL}
       OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL}
       EMBEDDING_DIM: ${EMBEDDING_DIM}
-      CONTENT_RPC_QUEUE: ${CONTENT_RPC_QUEUE}
-      REVIEW_RPC_QUEUE: ${REVIEW_RPC_QUEUE}
-      STEP_DLQ_QUEUE: ${STEP_DLQ_QUEUE}
+      RERANKER_MODEL: ${RERANKER_MODEL}
+      HF_HOME: ${HF_HOME}
+      TRANSFORMERS_CACHE: ${TRANSFORMERS_CACHE}
       AUTH_REALM: ${AUTH_REALM}
       AUTH_BOOTSTRAP_ADMIN_EMAIL: ${AUTH_BOOTSTRAP_ADMIN_EMAIL}
       AUTH_BOOTSTRAP_ADMIN_PASSWORD: ${AUTH_BOOTSTRAP_ADMIN_PASSWORD}
     ports:
       - "${ORCHESTRATOR_HOST_PORT:-3000}:3000"
+    volumes:
+      - hf_cache:/data/hf
     healthcheck:
       test:
         - CMD-SHELL
@@ -156,111 +130,12 @@ services:
       interval: 15s
       timeout: 10s
       retries: 10
-      start_period: 20s
-
-  content-worker:
-    build:
-      context: ./agents
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-      ollama:
-        condition: service_healthy
-      ollama-model-init:
-        condition: service_completed_successfully
-      db-bootstrap:
-        condition: service_completed_successfully
-    command:
-      - python
-      - -m
-      - content_agent.main
-    environment:
-      PYTHON_ENV: ${PYTHON_ENV}
-      AGENT_NAME: content
-      DATABASE_URL: ${DATABASE_URL}
-      AMQP_URL: ${AMQP_URL}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL}
-      OLLAMA_MAIN_MODEL: ${OLLAMA_MAIN_MODEL}
-      OLLAMA_REPAIR_MODEL: ${OLLAMA_REPAIR_MODEL}
-      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL}
-      CONTENT_RPC_QUEUE: ${CONTENT_RPC_QUEUE}
-      REVIEW_RPC_QUEUE: ${REVIEW_RPC_QUEUE}
-      STEP_DLQ_QUEUE: ${STEP_DLQ_QUEUE}
-      RERANKER_MODEL: ${RERANKER_MODEL}
-      HF_HOME: ${HF_HOME}
-      TRANSFORMERS_CACHE: ${TRANSFORMERS_CACHE}
-      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS}
-    volumes:
-      - hf_cache:/data/hf
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -m
-        - shared.bootstrap.healthcheck
-        - --agent
-        - content
-      interval: 15s
-      timeout: 10s
-      retries: 10
-      start_period: 20s
-
-  review-worker:
-    build:
-      context: ./agents
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-      ollama:
-        condition: service_healthy
-      ollama-model-init:
-        condition: service_completed_successfully
-      db-bootstrap:
-        condition: service_completed_successfully
-    command:
-      - python
-      - -m
-      - review_agent.main
-    environment:
-      PYTHON_ENV: ${PYTHON_ENV}
-      AGENT_NAME: review
-      DATABASE_URL: ${DATABASE_URL}
-      AMQP_URL: ${AMQP_URL}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL}
-      OLLAMA_MAIN_MODEL: ${OLLAMA_MAIN_MODEL}
-      OLLAMA_REPAIR_MODEL: ${OLLAMA_REPAIR_MODEL}
-      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL}
-      CONTENT_RPC_QUEUE: ${CONTENT_RPC_QUEUE}
-      REVIEW_RPC_QUEUE: ${REVIEW_RPC_QUEUE}
-      STEP_DLQ_QUEUE: ${STEP_DLQ_QUEUE}
-      RERANKER_MODEL: ${RERANKER_MODEL}
-      HF_HOME: ${HF_HOME}
-      TRANSFORMERS_CACHE: ${TRANSFORMERS_CACHE}
-      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS}
-    volumes:
-      - hf_cache:/data/hf
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -m
-        - shared.bootstrap.healthcheck
-        - --agent
-        - review
-      interval: 15s
-      timeout: 10s
-      retries: 10
-      start_period: 20s
+      start_period: 60s
 
   reranker-cache-init:
     build:
-      context: ./agents
+      context: .
+      dockerfile: orchestrator/Dockerfile
     profiles:
       - manual
     restart: "no"
@@ -277,6 +152,5 @@ services:
 
 volumes:
   postgres_data:
-  rabbitmq_data:
   ollama_data:
   hf_cache:

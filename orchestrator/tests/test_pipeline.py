@@ -3,13 +3,12 @@ import asyncio
 from shared.schemas import StepRpcRequest
 
 from app.pipeline import GenerationDispatcher, PipelineExecutor, recover_pending_generations
-from app.rabbit import RpcTimeoutError
+from app.steps import StepTimeoutError
 from fakes import (
     GENERATION_ID,
     FakeDispatcher,
-    FakeDlq,
     FakeRepository,
-    FakeRpc,
+    FakeRunner,
     document,
     generation,
     preset_definition,
@@ -26,21 +25,19 @@ def success(payload):
 
 
 def timeout(_payload):
-    raise RpcTimeoutError("RPC timeout after 300000ms.")
+    raise StepTimeoutError("Step timeout after 300000ms.")
 
 
 def run(repository, reply):
-    rpc, dlq = FakeRpc(reply), FakeDlq()
-    executor = PipelineExecutor(
-        model="qwen2.5:7b", repository=repository, rpc_client=rpc, dlq=dlq
-    )
+    runner = FakeRunner(reply)
+    executor = PipelineExecutor(model="qwen2.5:7b", repository=repository, runner=runner)
     asyncio.run(executor.execute(GENERATION_ID))
-    return rpc, dlq
+    return runner
 
 
 def test_executes_content_then_review_and_completes():
     repository = FakeRepository(generation())
-    rpc, dlq = run(repository, success)
+    runner = run(repository, success)
 
     assert repository.calls == [
         "generation:running",
@@ -52,9 +49,8 @@ def test_executes_content_then_review_and_completes():
         "lock:released",
     ]
     assert repository.generation["result_json"]["post"]["hook"] == "review Hook"
-    assert dlq.published == []
-    # As mensagens precisam passar pelo contrato que os workers validam.
-    content, review = (StepRpcRequest.model_validate(item) for item in rpc.requests)
+    # Os pedidos precisam passar pelo contrato que os handlers validam.
+    content, review = (StepRpcRequest.model_validate(item) for item in runner.requests)
     assert content.input_json.document is None
     assert review.input_json.document["post"]["hook"] == "content Hook"
 
@@ -67,16 +63,18 @@ def test_attempts_once_when_max_retries_is_zero():
     assert repository.generation["status"] == "failed"
 
 
-def test_third_failure_goes_to_dlq():
+def test_third_failure_marks_the_step_as_dlq():
     repository = FakeRepository(generation())
-    _, dlq = run(repository, timeout)
+    run(repository, timeout)
 
     assert repository.calls.count("content:failed") == 3
     assert "content:dlq" in repository.calls
     assert "review:running" not in repository.calls
     assert repository.generation["error_json"]["errors"][0]["code"] == "step_timeout"
-    assert dlq.published[0]["attempt_count"] == 3
-    assert dlq.published[0]["correlation_id"].endswith(":content:attempt_3")
+    content = repository.generation["steps"][0]
+    assert content["status"] == "dlq"
+    assert content["reply_metadata"]["attempt_count"] == 3
+    assert content["reply_metadata"]["correlation_id"].endswith(":content:attempt_3")
 
 
 def test_worker_failure_reply_keeps_its_errors():
@@ -95,20 +93,12 @@ def test_worker_failure_reply_keeps_its_errors():
     assert repository.generation["error_json"] == {"errors": [error]}
 
 
-def test_invalid_reply_is_a_step_failure():
-    repository = FakeRepository(generation())
-    run(repository, lambda _: {"ok": "yes"})
-
-    errors = repository.generation["error_json"]["errors"]
-    assert errors[0]["message"] == "Worker reply does not match the RPC contract."
-
-
 def test_resume_without_attempts_left_goes_straight_to_dlq():
     steps = [step_row("content", status="running", attempt_count=3), step_row("review")]
     repository = FakeRepository(generation(status="running", steps=steps))
-    rpc, _ = run(repository, success)
+    runner = run(repository, success)
 
-    assert rpc.requests == []
+    assert runner.requests == []
     assert repository.generation["error_json"]["errors"][0]["message"] == "Unknown step failure."
 
 
@@ -117,9 +107,9 @@ def test_completed_step_is_not_repeated():
         step_row("content", status="completed", output_json=document("pronto")),
         step_row("review"),
     ]
-    rpc, _ = run(FakeRepository(generation(status="running", steps=steps)), success)
+    runner = run(FakeRepository(generation(status="running", steps=steps)), success)
 
-    assert [item["step_name"] for item in rpc.requests] == ["review"]
+    assert [item["step_name"] for item in runner.requests] == ["review"]
 
 
 def test_recovery_redispatches_pending_generations():

@@ -4,10 +4,6 @@ param(
     [ValidateSet("setup", "up", "restart", "status", "logs", "test", "down")]
     [string]$Command = "up",
 
-    [Parameter(Position = 1)]
-    [ValidateSet("all", "orchestrator", "content", "review")]
-    [string]$Service = "all",
-
     # No "down", para tambem os containers de infraestrutura.
     [switch]$Infra
 )
@@ -23,8 +19,7 @@ $PidDir = Join-Path $DevDir "pids"
 $AgentsDir = Join-Path $Root "agents"
 $OrchestratorDir = Join-Path $Root "orchestrator"
 $OrchestratorPython = Join-Path $OrchestratorDir ".venv\Scripts\python.exe"
-$AgentsPython = Join-Path $AgentsDir ".venv\Scripts\python.exe"
-$AllServices = @("orchestrator", "content", "review")
+$Service = "orchestrator"
 
 New-Item -ItemType Directory -Force $LogDir, $PidDir | Out-Null
 
@@ -119,9 +114,9 @@ function Start-Infra {
     Start-WslKeeper
     Import-ProjectEnv
 
-    # Containers do app consumiriam as mesmas filas dos processos locais.
-    Invoke-Compose @("stop", "orchestrator", "content-worker", "review-worker")
-    Invoke-Compose @("up", "-d", "--wait", "postgres", "rabbitmq")
+    # O container do app disputaria a porta 3000 com o processo local.
+    Invoke-Compose @("stop", "orchestrator")
+    Invoke-Compose @("up", "-d", "--wait", "postgres")
 
     # Um Ollama ja ativo (instalado no Windows, por exemplo) e reaproveitado.
     if ($null -eq (Get-OllamaModels)) {
@@ -138,7 +133,7 @@ function Invoke-WithLocalEnv {
     $snapshot = [Environment]::GetEnvironmentVariables("Process")
     try {
         Import-ProjectEnv
-        foreach ($name in "DATABASE_URL", "AMQP_URL", "OLLAMA_BASE_URL") {
+        foreach ($name in "DATABASE_URL", "OLLAMA_BASE_URL") {
             $local = [Environment]::GetEnvironmentVariable("${name}_LOCAL", "Process")
             if ([string]::IsNullOrWhiteSpace($local)) {
                 throw "Falta ${name}_LOCAL no .env (veja .env.example)."
@@ -180,12 +175,11 @@ function Find-Uv {
 }
 
 function Invoke-Setup {
-    Invoke-Checked $AgentsDir (Find-Uv) @("sync", "--frozen", "--python", "3.12")
     Invoke-Checked $OrchestratorDir (Find-Uv) @("sync", "--frozen", "--python", "3.12")
     Invoke-WithLocalEnv {
         Write-Host "Baixando o reranker (so na primeira vez)..."
         $load = "import os; from sentence_transformers import CrossEncoder; CrossEncoder(os.environ['RERANKER_MODEL'])"
-        Invoke-Checked $AgentsDir $AgentsPython @("-c", $load)
+        Invoke-Checked $OrchestratorDir $OrchestratorPython @("-c", $load)
     }
 }
 
@@ -228,121 +222,83 @@ function Stop-DevService {
 }
 
 function Start-DevService {
-    param([string]$Name)
+    Stop-DevService $Service
 
-    Stop-DevService $Name
-
-    if ($Name -eq "orchestrator") {
-        $directory = $OrchestratorDir
-        $commandLine = "`"$OrchestratorPython`" -m app"
-    }
-    else {
-        $directory = $AgentsDir
-        $commandLine = "`"$AgentsPython`" `"$(Join-Path $PSScriptRoot 'run_agent.py')`" $Name"
-        $env:AGENT_NAME = $Name
-    }
-
-    $log = Join-Path $LogDir "$Name.log"
-    # O cmd so trunca o log depois de subir; sem apagar antes, a espera pode ler o
-    # "worker_ready" da execucao anterior.
+    $log = Join-Path $LogDir "$Service.log"
+    # O cmd so trunca o log depois de subir; apagar antes evita ler o da execucao anterior.
     if (Test-Path $log) { Remove-Item -LiteralPath $log -Force -Confirm:$false }
     # Sem redirecionar pelo Start-Process: assim o filho nao herda os pipes de quem
     # chamou o script, que ficaria esperando o servico terminar.
     $process = Start-Process cmd.exe `
-        -ArgumentList "/s /c `"$commandLine > `"$log`" 2>&1`"" `
-        -WorkingDirectory $directory -WindowStyle Hidden -PassThru
-    Save-DevProcess $Name $process
+        -ArgumentList "/s /c `"`"$OrchestratorPython`" -m app > `"$log`" 2>&1`"" `
+        -WorkingDirectory $OrchestratorDir -WindowStyle Hidden -PassThru
+    Save-DevProcess $Service $process
 }
 
 function Test-ServiceReady {
-    param([string]$Name)
-
-    if ($Name -eq "orchestrator") {
-        try {
-            $response = Invoke-RestMethod -Uri "$(Get-OrchestratorBaseUrl)/health/ready" -TimeoutSec 5
-            return $response.status -eq "ok"
-        }
-        catch {
-            return $false
-        }
+    try {
+        $response = Invoke-RestMethod -Uri "$(Get-OrchestratorBaseUrl)/health/ready" -TimeoutSec 5
+        return $response.status -eq "ok"
     }
-
-    $log = Join-Path $LogDir "$Name.log"
-    return (Test-Path $log) -and [bool](Select-String -Path $log -Pattern "worker_ready" -Quiet)
+    catch {
+        return $false
+    }
 }
 
 function Wait-Service {
-    param([string]$Name)
-
     $deadline = (Get-Date).AddMinutes(3)
-    while (-not (Test-ServiceReady $Name)) {
-        if (-not (Get-DevProcess $Name) -or (Get-Date) -gt $deadline) {
-            Get-Content (Join-Path $LogDir "$Name.log") -Tail 30
-            throw "$Name nao ficou pronto. Log completo: $(Join-Path $LogDir "$Name.log")"
+    while (-not (Test-ServiceReady)) {
+        if (-not (Get-DevProcess $Service) -or (Get-Date) -gt $deadline) {
+            Get-Content (Join-Path $LogDir "$Service.log") -Tail 30 -ErrorAction SilentlyContinue
+            throw "$Service nao ficou pronto. Log completo: $(Join-Path $LogDir "$Service.log")"
         }
         Start-Sleep -Seconds 2
     }
-    Write-Host "$Name pronto."
+    Write-Host "$Service pronto."
 }
 
 function Start-Services {
-    param([string[]]$Names)
-
     Invoke-WithLocalEnv {
-        foreach ($name in $Names) {
-            Start-DevService $name
-        }
-        foreach ($name in $Names) {
-            Wait-Service $name
-        }
+        Start-DevService
+        Wait-Service
     }
 }
-
-$selected = if ($Service -eq "all") { $AllServices } else { @($Service) }
 
 switch ($Command) {
     "setup" {
         Invoke-Setup
     }
     "up" {
-        if (-not (Test-Path $AgentsPython) -or -not (Test-Path $OrchestratorPython)) {
+        if (-not (Test-Path $OrchestratorPython)) {
             Invoke-Setup
         }
         Start-Infra
         Invoke-WithLocalEnv {
             Invoke-Checked $OrchestratorDir $OrchestratorPython @("-m", "app.database.cli", "bootstrap")
         }
-        Start-Services $selected
+        Start-Services
     }
     "restart" {
-        Start-Services $selected
+        Start-Services
     }
     "status" {
         Import-ProjectEnv
-        foreach ($name in $selected) {
-            $state = if (-not (Get-DevProcess $name)) { "parado" }
-                elseif (Test-ServiceReady $name) { "pronto" }
-                else { "subindo ou com erro" }
-            Write-Host ("{0,-13} {1}" -f $name, $state)
-        }
+        $state = if (-not (Get-DevProcess $Service)) { "parado" }
+            elseif (Test-ServiceReady) { "pronto" }
+            else { "subindo ou com erro" }
+        Write-Host "$Service $state"
     }
     "logs" {
-        foreach ($name in $selected) {
-            Write-Host "===== $name ====="
-            Get-Content (Join-Path $LogDir "$name.log") -Tail 40 -ErrorAction SilentlyContinue
-        }
+        Get-Content (Join-Path $LogDir "$Service.log") -Tail 60 -ErrorAction SilentlyContinue
     }
     "test" {
         Invoke-Checked $OrchestratorDir $OrchestratorPython @("-m", "pytest", "-q")
-        Invoke-Checked $AgentsDir $AgentsPython @("-m", "unittest", "discover", "-s", "tests")
     }
     "down" {
-        foreach ($name in $selected) {
-            Stop-DevService $name
-        }
+        Stop-DevService $Service
         if ($Infra) {
             Initialize-Docker
-            Invoke-Compose @("stop", "postgres", "rabbitmq", "ollama")
+            Invoke-Compose @("stop", "postgres", "ollama")
             Stop-DevService "wsl"
         }
     }

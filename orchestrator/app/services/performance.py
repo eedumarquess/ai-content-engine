@@ -65,7 +65,7 @@ def parse_performance_event(payload: object) -> dict[str, Any]:
 def build_performance_memory_projection(
     request: dict[str, Any], generation: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Documento de RAG que os workers buscam como histórico de desempenho."""
+    """Documento de RAG que os agentes buscam como histórico de desempenho."""
     metrics = request["metrics"]
     keys = ("likes", "comments", "shares", "impressions", "engagement_rate")
     summary = " ".join(

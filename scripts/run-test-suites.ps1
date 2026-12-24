@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipOrchestrator,
-    [switch]$SkipAgents,
+    [switch]$SkipUnitTests,
     [switch]$IncludeStackTests,
     [string]$BaseUrl,
     [string]$Email,
@@ -16,15 +15,12 @@ Import-ProjectEnv
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 
-if (-not $SkipOrchestrator) {
+# Orquestrador e agents rodam juntos, no mesmo ambiente.
+if (-not $SkipUnitTests) {
     # O uv instalado via pip costuma ficar fora do PATH.
     $uv = if (Get-Command uv -ErrorAction SilentlyContinue) { @("uv") } else { @("python", "-m", "uv") }
     $uvArguments = @($uv | Select-Object -Skip 1) + @("run", "pytest", "-q")
     Invoke-CommandStep -Executable $uv[0] -Arguments $uvArguments -WorkingDirectory (Join-Path $projectRoot "orchestrator")
-}
-
-if (-not $SkipAgents) {
-    Invoke-CommandStep -Executable "python" -Arguments @("-m", "unittest", "discover", "-s", "tests") -WorkingDirectory (Join-Path $projectRoot "agents")
 }
 
 if ($IncludeStackTests) {

@@ -17,7 +17,6 @@ from app.database.ollama import embed_text
 from app.errors import ApiErrorsException
 from app.health import HealthService
 from app.pipeline import GenerationDispatcher, PipelineExecutor, recover_pending_generations
-from app.rabbit import RabbitDlqPublisher, RabbitRpcClient
 from app.repositories import (
     GenerationsRepository,
     PerformanceEventsRepository,
@@ -25,6 +24,7 @@ from app.repositories import (
 )
 from app.services.generations import GenerateService, GenerationsQueryService
 from app.services.performance import PerformanceEventsService
+from app.steps import LocalStepRunner
 
 MAX_BODY_BYTES = 100 * 1024
 BODY_TYPES = ("application/json", "application/x-www-form-urlencoded")
@@ -69,48 +69,44 @@ async def build_services(settings: Settings) -> AsyncIterator[Services]:
         max_size=10,
         open=False,
     )
-    rpc_client = RabbitRpcClient(settings.amqp_url)
-    dlq = RabbitDlqPublisher(settings.amqp_url, settings.step_dlq_queue)
     health = HealthService(settings)
-    dispatcher: GenerationDispatcher | None = None
+    # Importado aqui porque puxa o PyTorch, que os testes da API não precisam carregar.
+    from app.agents import build_step_handlers
 
     try:
         await pool.open(wait=True)
-        await health.ensure_queues()
-        await rpc_client.start()
-        await dlq.start()
 
-        repository = GenerationsRepository(pool)
-        dispatcher = GenerationDispatcher(
-            PipelineExecutor(
-                model=settings.ollama_main_model,
-                repository=repository,
-                rpc_client=rpc_client,
-                dlq=dlq,
+        async with build_step_handlers(settings) as handlers:
+            repository = GenerationsRepository(pool)
+            dispatcher = GenerationDispatcher(
+                PipelineExecutor(
+                    model=settings.ollama_main_model,
+                    repository=repository,
+                    runner=LocalStepRunner(handlers),
+                )
             )
-        )
-        await recover_pending_generations(repository, dispatcher)
+            try:
+                await recover_pending_generations(repository, dispatcher)
 
-        yield Services(
-            auth=AuthService(pool=pool, realm=settings.auth_realm),
-            generate=GenerateService(
-                presets=PipelinePresetsRepository(pool),
-                repository=repository,
-                dispatcher=dispatcher,
-            ),
-            query=GenerationsQueryService(repository),
-            performance=PerformanceEventsService(
-                repository=repository,
-                events=PerformanceEventsRepository(pool),
-                embed=build_embedder(settings),
-            ),
-            health=health,
-        )
+                yield Services(
+                    auth=AuthService(pool=pool, realm=settings.auth_realm),
+                    generate=GenerateService(
+                        presets=PipelinePresetsRepository(pool),
+                        repository=repository,
+                        dispatcher=dispatcher,
+                    ),
+                    query=GenerationsQueryService(repository),
+                    performance=PerformanceEventsService(
+                        repository=repository,
+                        events=PerformanceEventsRepository(pool),
+                        embed=build_embedder(settings),
+                    ),
+                    health=health,
+                )
+            finally:
+                # Antes de fechar os clientes que os passos em andamento usam.
+                await dispatcher.close()
     finally:
-        if dispatcher is not None:
-            await dispatcher.close()
-        await rpc_client.close()
-        await dlq.close()
         await pool.close()
 
 

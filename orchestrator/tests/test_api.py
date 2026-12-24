@@ -17,11 +17,10 @@ from fakes import (
     PRESET_ID,
     USER,
     FakeDispatcher,
-    FakeDlq,
     FakeEvents,
     FakePresets,
     FakeRepository,
-    FakeRpc,
+    FakeRunner,
     document,
     fake_embed,
     generation,
@@ -133,8 +132,7 @@ def test_full_flow_from_request_to_performance_event():
             PipelineExecutor(
                 model="qwen2.5:7b",
                 repository=repository,
-                rpc_client=FakeRpc(reply),
-                dlq=FakeDlq(),
+                runner=FakeRunner(reply),
             ).execute(GENERATION_ID)
         )
 

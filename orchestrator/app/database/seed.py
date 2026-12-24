@@ -14,18 +14,17 @@ PRESET_NAME = "content_review_v1"
 DOCUMENTS_FILE = Path(__file__).resolve().parent / "seed_documents.json"
 
 
-def build_content_review_preset(content_queue: str, review_queue: str) -> dict[str, Any]:
+def build_content_review_preset() -> dict[str, Any]:
     return {
         "version": "v1",
         "steps": [
             {
                 "name": name,
                 "agent": name,
-                "queue": queue,
                 "timeout_ms": 300_000,
                 "max_retries": 3,
             }
-            for name, queue in (("content", content_queue), ("review", review_queue))
+            for name in ("content", "review")
         ],
     }
 
@@ -38,7 +37,7 @@ async def run_seed(settings: Settings) -> None:
     connection = await connect(settings.database_url)
     try:
         admin_id = await _upsert_admin(connection, settings)
-        await _upsert_preset(connection, settings)
+        await _upsert_preset(connection)
         await _upsert_documents(connection, admin_id, settings)
     finally:
         await connection.close()
@@ -69,10 +68,8 @@ async def _upsert_admin(connection: AsyncConnection, settings: Settings) -> str:
     return inserted["id"]
 
 
-async def _upsert_preset(connection: AsyncConnection, settings: Settings) -> None:
-    definition = build_content_review_preset(
-        settings.content_rpc_queue, settings.review_rpc_queue
-    )
+async def _upsert_preset(connection: AsyncConnection) -> None:
+    definition = build_content_review_preset()
     await connection.execute(
         """
         INSERT INTO pipeline_presets (id, user_id, name, steps, is_active)

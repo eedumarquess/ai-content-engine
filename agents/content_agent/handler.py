@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from shared.contracts import ApiError, ApiErrorResponse, GenerationDocumentV1
 from shared.llm import LlmGenerationResult, estimate_cost_usd
 from shared.prompts import PromptLoader
-from shared.rabbit import WorkerExecutionResult
+from shared.execution import WorkerExecutionResult
 from shared.repair import RepairExhaustedError, RepairService, parse_json_payload
 from shared.schemas import (
     LlmTraceRecord,

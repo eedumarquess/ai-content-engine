@@ -14,7 +14,6 @@ def preset_definition(content_retries: int = 3) -> dict:
             {
                 "name": name,
                 "agent": name,
-                "queue": f"{name}.rpc",
                 "timeout_ms": 300_000,
                 "max_retries": retries,
             }
@@ -194,19 +193,11 @@ async def fake_embed(_text: str) -> list[float]:
     return [0.1, 0.2]
 
 
-class FakeDlq:
-    def __init__(self) -> None:
-        self.published: list[dict] = []
-
-    async def publish_terminal_failure(self, payload: dict) -> None:
-        self.published.append(payload)
-
-
-class FakeRpc:
+class FakeRunner:
     def __init__(self, reply) -> None:
         self.reply = reply
         self.requests: list[dict] = []
 
-    async def send_rpc(self, _queue, payload, *, correlation_id, timeout_ms):
+    async def run_step(self, _agent, payload, *, correlation_id, timeout_ms):
         self.requests.append(payload)
         return self.reply(payload)

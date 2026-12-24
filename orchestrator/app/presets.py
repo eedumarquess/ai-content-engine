@@ -13,7 +13,7 @@ def _is_step_definition(value: Any) -> bool:
     if not isinstance(value, dict):
         return False
     return (
-        all(isinstance(value.get(key), str) for key in ("name", "agent", "queue"))
+        all(isinstance(value.get(key), str) for key in ("name", "agent"))
         and _is_integer(value.get("timeout_ms"))
         and value["timeout_ms"] > 0
         and _is_integer(value.get("max_retries"))

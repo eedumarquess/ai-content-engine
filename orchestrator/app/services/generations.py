@@ -5,7 +5,7 @@ from typing import Any
 from app import contracts
 from app.errors import ApiErrorsException, api_error
 from app.presets import is_pipeline_preset_definition
-from app.rabbit import is_api_error_response, normalize_reply_metadata
+from app.steps import is_api_error_response, normalize_reply_metadata
 
 logger = logging.getLogger(__name__)
 
