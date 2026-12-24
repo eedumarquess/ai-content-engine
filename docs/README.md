@@ -17,6 +17,7 @@ Este diretorio centraliza a documentacao do projeto e o historico da implementac
 - [Implementacao da Parte 11](./parte-11-alteracoes.md)
 - [Implementacao da Parte 12](./parte-12-alteracoes.md)
 - [Infra local e operacao](./infra-local.md)
+- [ADR 0001: passos no mesmo processo, sem RabbitMQ](./adr/0001-passos-no-mesmo-processo.md)
 - [Plano de acao do MVP](./plano-de-acao-mvp.md)
 - [Questionario de decisoes do MVP](./questionario-decisoes-mvp.md)
 - [Build guide completo](./ai-content-engine-steps.md)
@@ -26,16 +27,15 @@ Este diretorio centraliza a documentacao do projeto e o historico da implementac
 
 Nesta etapa, o projeto ja conta com a fundacao operacional e de persistencia do MVP:
 
-- `docker-compose` para Postgres, RabbitMQ, Ollama, orchestrator Python (FastAPI) e workers Python
+- `docker-compose` para Postgres, Ollama e a aplicacao Python (FastAPI)
 - bootstrap one-shot dos modelos `qwen2.5:7b`, `qwen2.5:3b` e `nomic-embed-text`
 - bootstrap one-shot de banco com migrations, seed e verify
 - schema inicial do MVP com `users`, `pipeline_presets`, `generations`, `generation_steps`, `rag_documents`, `llm_traces`, `generation_costs` e `performance_events`
 - preset global `content_review_v1` com UUID fixo e carregamento por usuario
 - seed de `persona` e `knowledge` com embeddings reais via Ollama
-- healthchecks reais para banco, broker, modelos e filas
-- orchestrator com dispatcher assincrono, executor sequencial, retry, DLQ e recovery no startup
-- workers com bootstrap compartilhado, validacao de dependencias e heartbeat
-- shared layer Python com cliente Ollama, retrieval, reranker, prompt loader, repair, tracing e worker base
+- healthchecks reais para banco e modelos
+- orchestrator com dispatcher assincrono, executor sequencial, retry, status `dlq` e recovery no startup
+- shared layer Python com cliente Ollama, retrieval, reranker, prompt loader, repair e tracing
 - `content_agent` e `review_agent` operacionais com retrieval, rerank, repair e tracing
 - endpoint `POST /performance-events` com persistencia e validacao estruturada
 - telemetria por step exposta em `GET /generations/:id`
