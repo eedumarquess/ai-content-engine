@@ -1,3 +1,5 @@
+import logging
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 from pydantic import (
@@ -11,6 +13,8 @@ from pydantic import (
 
 from app.contracts import to_field_path
 from app.errors import ApiErrorsException, api_error
+
+logger = logging.getLogger(__name__)
 
 # Mesma regra do z.string().uuid() que a versão em Node usava.
 UUID_REGEX = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -58,33 +62,59 @@ def parse_performance_event(payload: object) -> dict[str, Any]:
     return result
 
 
-def build_performance_memory_projection(request: dict[str, Any]) -> dict[str, Any]:
-    """Ainda sem uso: ligar isto ao RAG é a issue #2."""
+def build_performance_memory_projection(
+    request: dict[str, Any], generation: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Documento de RAG que os workers buscam como histórico de desempenho."""
     metrics = request["metrics"]
     keys = ("likes", "comments", "shares", "impressions", "engagement_rate")
+    summary = " ".join(
+        [f"Performance event on {request['platform']}."]
+        + [f"{key}={metrics[key]}." for key in keys]
+    )
     return {
         "platform": request["platform"],
         "tags": ["performance", request["platform"]],
-        "content": " ".join(
-            [f"Performance event on {request['platform']}."]
-            + [f"{key}={metrics[key]}." for key in keys]
-        ),
+        "content": "\n".join([summary, *_describe_post(generation)]),
         "metadata": {
             "source": "performance-events-api",
-            "generation_id": request["generation_id"],
+            "generation_id": generation["id"] if generation else None,
             "post_id": request["post_id"],
             "metrics": metrics,
         },
     }
 
 
+def _describe_post(generation: dict[str, Any] | None) -> list[str]:
+    # Sem o que foi publicado, os números não ensinam nada ao modelo.
+    if not generation:
+        return []
+
+    post = (generation["result_json"] or {}).get("post") or {}
+    fields = (
+        ("Topic", generation["topic"]),
+        ("Format", generation["format"]),
+        ("Hook", post.get("hook")),
+        ("CTA", post.get("cta")),
+    )
+    return [f"{label}: {value}" for label, value in fields if value]
+
+
 class PerformanceEventsService:
-    def __init__(self, *, repository: Any, events: Any) -> None:
+    def __init__(
+        self,
+        *,
+        repository: Any,
+        events: Any,
+        embed: Callable[[str], Awaitable[list[float]]],
+    ) -> None:
         self._repository = repository
         self._events = events
+        self._embed = embed
 
     async def create_event(self, user: dict[str, str], payload: object) -> dict[str, str]:
         request = parse_performance_event(payload)
+        generation = None
         if request["generation_id"] is not None:
             generation = await self._repository.find_generation_for_user(
                 request["generation_id"], user["id"]
@@ -101,12 +131,24 @@ class PerformanceEventsService:
                     ],
                 )
 
+        document = build_performance_memory_projection(request, generation)
+        try:
+            embedding = await self._embed(document["content"])
+        except Exception as error:
+            logger.exception("Failed to embed the performance event.")
+            raise ApiErrorsException(
+                503,
+                [api_error("internal_error", "Failed to index the performance event.")],
+            ) from error
+
         event_id = await self._events.insert(
             user_id=user["id"],
             generation_id=request["generation_id"],
             platform=request["platform"],
             post_id=request["post_id"],
             metrics=request["metrics"],
+            document=document,
+            embedding=embedding,
         )
         return {"event_id": event_id, "status": "stored"}
 

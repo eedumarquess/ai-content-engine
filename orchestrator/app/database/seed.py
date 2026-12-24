@@ -7,7 +7,7 @@ from psycopg import AsyncConnection
 from app.config import Settings
 from app.database.connection import connect
 from app.database.constants import CONTENT_REVIEW_V1_PRESET_ID
-from app.database.ollama import embed_text
+from app.database.ollama import embed_text, to_vector_literal
 from app.database.password import hash_password, verify_password
 
 PRESET_NAME = "content_review_v1"
@@ -128,6 +128,6 @@ async def _upsert_documents(
                 document["source"],
                 document["content"],
                 json.dumps(document["metadata"]),
-                "[" + ",".join(repr(float(value)) for value in embedding) + "]",
+                to_vector_literal(embedding),
             ),
         )

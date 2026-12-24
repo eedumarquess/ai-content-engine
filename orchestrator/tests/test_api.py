@@ -23,6 +23,7 @@ from fakes import (
     FakeRepository,
     FakeRpc,
     document,
+    fake_embed,
     generation,
     step_row,
 )
@@ -69,7 +70,9 @@ def build(repository: FakeRepository):
             presets=FakePresets(), repository=repository, dispatcher=dispatcher
         ),
         query=GenerationsQueryService(repository),
-        performance=PerformanceEventsService(repository=repository, events=events),
+        performance=PerformanceEventsService(
+            repository=repository, events=events, embed=fake_embed
+        ),
         health=health,
     )
     return create_app(services=services), dispatcher, events, health

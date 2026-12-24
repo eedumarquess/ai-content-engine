@@ -6,6 +6,7 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
+from app.database.ollama import to_vector_literal
 from app.presets import is_pipeline_preset_definition
 
 GENERATION_COLUMNS = """
@@ -316,8 +317,12 @@ class PerformanceEventsRepository:
         platform: str,
         post_id: str | None,
         metrics: dict[str, Any],
+        document: dict[str, Any],
+        embedding: list[float],
     ) -> str:
-        async with self._pool.connection() as connection:
+        """Grava o evento e o documento de RAG dele na mesma transação."""
+        async with self._pool.connection() as connection, connection.transaction():
+            await self._replace_document(connection, user_id, document, embedding)
             cursor = await connection.execute(
                 """
                 INSERT INTO performance_events (
@@ -329,6 +334,50 @@ class PerformanceEventsRepository:
                 (user_id, generation_id, platform, post_id, json.dumps(metrics)),
             )
             return (await cursor.fetchone())["id"]
+
+    async def _replace_document(
+        self,
+        connection: AsyncConnection,
+        user_id: str,
+        document: dict[str, Any],
+        embedding: list[float],
+    ) -> None:
+        # Só a medição mais recente de um post fica no RAG; o histórico continua
+        # em performance_events.
+        metadata = document["metadata"]
+        source = metadata["source"]
+        await connection.execute(
+            """
+            DELETE FROM rag_documents
+            WHERE user_id = %s AND doc_type = 'performance' AND platform = %s
+              AND source = %s
+              AND (metadata->>'post_id' = %s OR metadata->>'generation_id' = %s)
+            """,
+            (
+                user_id,
+                document["platform"],
+                source,
+                metadata["post_id"],
+                metadata["generation_id"],
+            ),
+        )
+        await connection.execute(
+            """
+            INSERT INTO rag_documents (
+              user_id, doc_type, platform, tags, source, content, metadata, embedding
+            )
+            VALUES (%s, 'performance', %s, %s, %s, %s, %s::jsonb, %s::vector)
+            """,
+            (
+                user_id,
+                document["platform"],
+                document["tags"],
+                source,
+                document["content"],
+                json.dumps(metadata),
+                to_vector_literal(embedding),
+            ),
+        )
 
 
 def _jsonb(value: dict[str, Any] | None) -> str | None:
