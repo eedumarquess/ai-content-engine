@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 GENERATION_STATUSES = ("queued", "running", "completed", "failed")
 STEP_STATUSES = ("queued", "running", "completed", "failed", "dlq")
+PAGE_SIZE = 30
 
 
 class GenerateService:
@@ -66,22 +67,111 @@ class GenerationsQueryService:
     async def get_generation(
         self, user: dict[str, str], raw_generation_id: object
     ) -> dict[str, Any]:
-        generation_id = contracts.assert_uuid(raw_generation_id, "id")
         try:
-            generation = await self._repository.find_generation_for_user(
-                generation_id, user["id"]
-            )
-            if not generation:
-                raise ApiErrorsException(
-                    404,
-                    [api_error("generation_not_found", "Generation was not found.", "id")],
-                )
-            return _build_response(generation)
+            return _build_response(await self._find(user, raw_generation_id))
         except ApiErrorsException:
             raise
         except Exception as error:
             logger.exception("Failed to fetch generation.")
             raise _internal_error("Failed to fetch generation.") from error
+
+    async def list_generations(self, user: dict[str, str], offset: int) -> dict[str, Any]:
+        # Uma linha a mais que a página diz se existe outra.
+        rows = await self._repository.list_generations_for_user(
+            user["id"], limit=PAGE_SIZE + 1, offset=offset
+        )
+        return {
+            "generations": [
+                {
+                    "generation_id": row["id"],
+                    "topic": row["topic"],
+                    "platform": row["platform"],
+                    "format": row["format"],
+                    "status": row["status"],
+                    "created_at": _to_iso(row["created_at"], "created_at"),
+                }
+                for row in rows[:PAGE_SIZE]
+            ],
+            "has_more": len(rows) > PAGE_SIZE,
+        }
+
+    async def get_details(
+        self, user: dict[str, str], raw_generation_id: object
+    ) -> dict[str, Any]:
+        """O que a tela mostra além do contrato v1 de GET /generations/{id}."""
+        generation = await self._find(user, raw_generation_id)
+        calls, performance = await self._repository.find_activity(generation["id"])
+        steps = {row["step_name"]: row for row in generation["steps"]}
+        draft = (steps.get("content") or {}).get("output_json") or {}
+        return {
+            "topic": generation["topic"],
+            "platform": generation["platform"],
+            "format": generation["format"],
+            "draft": draft.get("post"),
+            "steps": [
+                {
+                    "name": name,
+                    "started_at": _to_nullable_iso(steps[name]["started_at"], "started_at"),
+                    "finished_at": _to_nullable_iso(steps[name]["finished_at"], "finished_at"),
+                }
+                for name in ("content", "review")
+                if name in steps
+            ],
+            "calls": [_call(row) for row in calls],
+            "performance": [
+                {
+                    "metrics": row["metrics"],
+                    "created_at": _to_iso(row["created_at"], "created_at"),
+                }
+                for row in performance
+            ],
+        }
+
+    async def delete_generation(
+        self, user: dict[str, str], raw_generation_id: object
+    ) -> None:
+        generation_id = contracts.assert_uuid(raw_generation_id, "id")
+        status = await self._repository.delete_finished_generation(generation_id, user["id"])
+        if status is None:
+            raise _not_found()
+        if status not in ("completed", "failed"):
+            raise ApiErrorsException(
+                409,
+                [api_error("generation_in_progress", "Generation is still running.", "id")],
+            )
+
+    async def _find(self, user: dict[str, str], raw_generation_id: object) -> dict[str, Any]:
+        generation_id = contracts.assert_uuid(raw_generation_id, "id")
+        generation = await self._repository.find_generation_for_user(generation_id, user["id"])
+        if not generation:
+            raise _not_found()
+        return generation
+
+
+def _not_found() -> ApiErrorsException:
+    return ApiErrorsException(
+        404, [api_error("generation_not_found", "Generation was not found.", "id")]
+    )
+
+
+def _call(row: dict[str, Any]) -> dict[str, Any]:
+    error = row["error_json"] or {}
+    return {
+        "step_name": row["step_name"],
+        "model": row["model"],
+        "prompt_version": row["prompt_version"],
+        "prompt": row["prompt_text"],
+        "documents": [
+            {key: item.get(key) for key in ("doc_type", "content_preview")}
+            for item in row["retrieved_docs_preview"]
+        ],
+        "tokens_in": row["tokens_in"],
+        "tokens_out": row["tokens_out"],
+        "latency_ms": row["latency_ms"],
+        "error": error.get("message"),
+        "raw_output": error.get("raw_output"),
+        "created_at": _to_iso(row["created_at"], "created_at"),
+    }
 
 
 def _build_response(generation: dict[str, Any]) -> dict[str, Any]:

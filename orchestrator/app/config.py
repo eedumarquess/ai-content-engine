@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     node_env: str = "development"
+    orchestrator_host: str = "0.0.0.0"
     orchestrator_port: int = Field(default=3000, gt=0)
     database_url: str = Field(min_length=1)
     ollama_base_url: str = Field(pattern=r"^https?://\S+$")
