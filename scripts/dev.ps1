@@ -226,7 +226,15 @@ function Start-DevService {
 
     $log = Join-Path $LogDir "$Service.log"
     # O cmd so trunca o log depois de subir; apagar antes evita ler o da execucao anterior.
-    if (Test-Path $log) { Remove-Item -LiteralPath $log -Force -Confirm:$false }
+    # O Python encerrado pode segurar o arquivo por um instante depois do taskkill.
+    $deadline = (Get-Date).AddSeconds(15)
+    while (Test-Path $log) {
+        try { Remove-Item -LiteralPath $log -Force -Confirm:$false }
+        catch {
+            if ((Get-Date) -gt $deadline) { throw }
+            Start-Sleep -Milliseconds 200
+        }
+    }
     # Sem redirecionar pelo Start-Process: assim o filho nao herda os pipes de quem
     # chamou o script, que ficaria esperando o servico terminar.
     $process = Start-Process cmd.exe `
