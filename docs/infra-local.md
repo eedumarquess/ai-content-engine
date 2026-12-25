@@ -41,6 +41,10 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build -d
 
 Use esse fluxo apenas quando o host suportar passthrough de GPU para Docker.
 
+## Tela
+
+Com a stack no ar, abra `http://127.0.0.1:3000` e entre com `AUTH_BOOTSTRAP_ADMIN_EMAIL` e `AUTH_BOOTSTRAP_ADMIN_PASSWORD`. O Compose publica essa porta so para este computador.
+
 ## Validacoes rapidas
 
 ```powershell

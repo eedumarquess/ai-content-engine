@@ -1,12 +1,16 @@
 import json
+import mimetypes
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
-from fastapi import Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from psycopg_pool import AsyncConnectionPool
 from starlette.exceptions import HTTPException
 
@@ -14,7 +18,7 @@ from app.auth import AuthService
 from app.config import Settings
 from app.database.connection import configure_connection
 from app.database.ollama import embed_text
-from app.errors import ApiErrorsException
+from app.errors import ApiErrorsException, api_error
 from app.health import HealthService
 from app.pipeline import GenerationDispatcher, PipelineExecutor, recover_pending_generations
 from app.repositories import (
@@ -28,11 +32,27 @@ from app.steps import LocalStepRunner
 
 MAX_BODY_BYTES = 100 * 1024
 BODY_TYPES = ("application/json", "application/x-www-form-urlencoded")
+WEB_DIR = Path(__file__).resolve().parent / "web"
+# No Windows o tipo vem do registro, que pode dizer text/plain e o navegador recusa o script.
+mimetypes.add_type("text/javascript", ".js")
+PAGE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+}
 
 
 class Utf8JSONResponse(JSONResponse):
     # Como o Express. Sem o charset, o Windows PowerShell lê a resposta como Latin-1.
     media_type = "application/json; charset=utf-8"
+
+
+class WebFiles(StaticFiles):
+    """Arquivos da tela, sempre revalidados: sem build, o nome não muda com o conteúdo."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 @dataclass
@@ -136,7 +156,18 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     return app
 
 
+def reject_cross_site(request: Request) -> None:
+    """O navegador manda a senha guardada sozinho; sem isto, outro site escreveria por ele."""
+    origin = request.headers.get("origin")
+    if request.method not in ("GET", "HEAD") and origin:
+        if urlsplit(origin).netloc != request.headers.get("host"):
+            raise ApiErrorsException(
+                403, [api_error("cross_site_request", "Cross-site requests are not allowed.")]
+            )
+
+
 async def current_user(request: Request) -> dict[str, str]:
+    reject_cross_site(request)
     auth = request.app.state.services.auth
     return await auth.authenticate(request.headers.get("authorization"))
 
@@ -170,15 +201,37 @@ async def read_body(request: Request) -> object:
 
 
 def _register_routes(app: FastAPI) -> None:
+    # Pedir login já na página faz o navegador reenviá-lo nas chamadas da tela.
+    @app.get("/")
+    async def page(_: User) -> Any:
+        return FileResponse(WEB_DIR / "index.html", headers=PAGE_HEADERS)
+
+    app.mount("/web", WebFiles(directory=WEB_DIR), name="web")
+
     @app.post("/generate-content", status_code=202)
     async def generate_content(request: Request, user: User) -> Any:
         return await request.app.state.services.generate.create_generation(
             user, await read_body(request)
         )
 
+    @app.get("/generations")
+    async def list_generations(
+        request: Request, user: User, offset: Annotated[int, Query(ge=0)] = 0
+    ) -> Any:
+        return await request.app.state.services.query.list_generations(user, offset)
+
     @app.get("/generations/{generation_id}")
     async def get_generation(request: Request, generation_id: str, user: User) -> Any:
         return await request.app.state.services.query.get_generation(user, generation_id)
+
+    @app.get("/generations/{generation_id}/details")
+    async def get_details(request: Request, generation_id: str, user: User) -> Any:
+        return await request.app.state.services.query.get_details(user, generation_id)
+
+    @app.delete("/generations/{generation_id}", status_code=204)
+    async def delete_generation(request: Request, generation_id: str, user: User) -> Response:
+        await request.app.state.services.query.delete_generation(user, generation_id)
+        return Response(status_code=204)
 
     @app.post("/performance-events", status_code=201)
     async def create_performance_event(request: Request, user: User) -> Any:
@@ -200,6 +253,14 @@ def _register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiErrorsException)
     async def api_errors(_: Request, error: ApiErrorsException) -> JSONResponse:
         return Utf8JSONResponse(error.payload, status_code=error.status_code, headers=error.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_parameters(_: Request, error: RequestValidationError) -> JSONResponse:
+        errors = [
+            api_error("validation_error", item["msg"], str(item["loc"][-1]))
+            for item in error.errors()
+        ]
+        return Utf8JSONResponse({"errors": errors}, status_code=400)
 
     @app.exception_handler(HTTPException)
     async def http_errors(request: Request, error: HTTPException) -> JSONResponse:
