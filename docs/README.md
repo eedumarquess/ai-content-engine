@@ -16,6 +16,7 @@ Este diretorio centraliza a documentacao do projeto e o historico da implementac
 - [Implementacao da Parte 10](./parte-10-alteracoes.md)
 - [Implementacao da Parte 11](./parte-11-alteracoes.md)
 - [Implementacao da Parte 12](./parte-12-alteracoes.md)
+- [Manual para testar a plataforma](./manual-de-teste.md)
 - [Infra local e operacao](./infra-local.md)
 - [ADR 0001: passos no mesmo processo, sem RabbitMQ](./adr/0001-passos-no-mesmo-processo.md)
 - [Plano de acao do MVP](./plano-de-acao-mvp.md)

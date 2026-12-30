@@ -117,6 +117,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\run-test-suites.ps1 -IncludeS
 
 ## Documentacao
 
+- [Manual para testar a plataforma](./docs/manual-de-teste.md)
 - [Indice da documentacao](./docs/README.md)
 - [Infra local](./docs/infra-local.md)
 - [Decisoes de arquitetura](./docs/adr/)
