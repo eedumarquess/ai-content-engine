@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Content Engine</title>
+  <link rel="icon" href="/web/icon.svg">
+  <link rel="stylesheet" href="/web/style.css">
+  <script type="module" src="/web/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <strong>Content Engine</strong>
+    <div class="health" id="health"></div>
+  </header>
+  <div class="alert" id="alert" role="alert" hidden></div>
+  <div class="cols">
+    <aside class="side">
+      <a class="primary" href="#novo">Novo post</a>
+      <h2>Histórico</h2>
+      <ul class="hist" id="history"></ul>
+      <button class="quiet" id="more" hidden>Ver mais antigos</button>
+    </aside>
+    <main class="main" id="main"></main>
+  </div>
+</body>
+</html>

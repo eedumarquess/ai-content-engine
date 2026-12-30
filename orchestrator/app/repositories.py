@@ -93,6 +93,78 @@ class GenerationsRepository:
                 connection, "id = %s AND user_id = %s", (generation_id, user_id)
             )
 
+    async def list_generations_for_user(
+        self, user_id: str, *, limit: int, offset: int
+    ) -> list[dict[str, Any]]:
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
+                """
+                SELECT id, topic, platform, format, status, created_at
+                FROM generations
+                WHERE user_id = %s
+                ORDER BY created_at DESC, id
+                LIMIT %s OFFSET %s
+                """,
+                (user_id, limit, offset),
+            )
+            return await cursor.fetchall()
+
+    async def find_activity(
+        self, generation_id: str
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Chamadas ao modelo e medições de desempenho de uma geração."""
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
+                """
+                SELECT step_name, model, prompt_version, prompt_text,
+                       retrieved_docs_preview, tokens_in, tokens_out, latency_ms,
+                       error_json, created_at
+                FROM llm_traces WHERE generation_id = %s ORDER BY created_at
+                """,
+                (generation_id,),
+            )
+            calls = await cursor.fetchall()
+            cursor = await connection.execute(
+                """
+                SELECT metrics, created_at FROM performance_events
+                WHERE generation_id = %s ORDER BY created_at DESC
+                """,
+                (generation_id,),
+            )
+            return calls, await cursor.fetchall()
+
+    async def delete_finished_generation(
+        self, generation_id: str, user_id: str
+    ) -> str | None:
+        """Apaga a geração e o desempenho dela, que senão continuaria no RAG.
+
+        Devolve o status encontrado; só apaga se ela já terminou.
+        """
+        async with self._pool.connection() as connection, connection.transaction():
+            cursor = await connection.execute(
+                "SELECT status FROM generations WHERE id = %s AND user_id = %s FOR UPDATE",
+                (generation_id, user_id),
+            )
+            row = await cursor.fetchone()
+            if not row:
+                return None
+            if row["status"] in ("completed", "failed"):
+                await connection.execute(
+                    """
+                    DELETE FROM rag_documents
+                    WHERE user_id = %s AND doc_type = 'performance'
+                      AND metadata->>'generation_id' = %s
+                    """,
+                    (user_id, generation_id),
+                )
+                await connection.execute(
+                    "DELETE FROM performance_events WHERE generation_id = %s", (generation_id,)
+                )
+                await connection.execute(
+                    "DELETE FROM generations WHERE id = %s", (generation_id,)
+                )
+            return row["status"]
+
     async def find_generation_by_id(
         self, connection: AsyncConnection, generation_id: str
     ) -> dict[str, Any] | None:

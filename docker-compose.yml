@@ -120,7 +120,7 @@ services:
       AUTH_BOOTSTRAP_ADMIN_EMAIL: ${AUTH_BOOTSTRAP_ADMIN_EMAIL}
       AUTH_BOOTSTRAP_ADMIN_PASSWORD: ${AUTH_BOOTSTRAP_ADMIN_PASSWORD}
     ports:
-      - "${ORCHESTRATOR_HOST_PORT:-3000}:3000"
+      - "127.0.0.1:${ORCHESTRATOR_HOST_PORT:-3000}:3000"
     volumes:
       - hf_cache:/data/hf
     healthcheck:

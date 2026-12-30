@@ -4,8 +4,11 @@ param(
     [ValidateSet("setup", "up", "restart", "status", "logs", "test", "down")]
     [string]$Command = "up",
 
-    # No "down", para tambem os containers de infraestrutura.
-    [switch]$Infra
+    # No "down", para tambem os containers e o Ollama que este script abriu.
+    [switch]$Infra,
+
+    # No "up", abre a tela no navegador; se ja estiver no ar, so abre.
+    [switch]$Open
 )
 
 $ErrorActionPreference = "Stop"
@@ -92,6 +95,24 @@ function Get-OllamaModels {
     }
 }
 
+# O Ollama do Windows usa a placa de video; o container, normalmente, nao.
+function Start-NativeOllama {
+    $app = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama app.exe"
+    if (-not (Test-Path -LiteralPath $app)) {
+        return
+    }
+
+    Write-Host "Abrindo o Ollama..."
+    Save-DevProcess "ollama" (Start-Process -FilePath $app -PassThru)
+    $deadline = (Get-Date).AddMinutes(1)
+    while ($null -eq (Get-OllamaModels)) {
+        if ((Get-Date) -gt $deadline) {
+            throw "O Ollama nao respondeu em 1 minuto. Abra o Ollama pelo menu Iniciar e rode de novo."
+        }
+        Start-Sleep -Seconds 1
+    }
+}
+
 function Install-OllamaModels {
     $available = Get-OllamaModels
     foreach ($model in $env:OLLAMA_MAIN_MODEL, $env:OLLAMA_REPAIR_MODEL, $env:OLLAMA_EMBED_MODEL) {
@@ -118,7 +139,10 @@ function Start-Infra {
     Invoke-Compose @("stop", "orchestrator")
     Invoke-Compose @("up", "-d", "--wait", "postgres")
 
-    # Um Ollama ja ativo (instalado no Windows, por exemplo) e reaproveitado.
+    # Um Ollama ja ativo e reaproveitado; o container fica para quem nao tem o do Windows.
+    if ($null -eq (Get-OllamaModels)) {
+        Start-NativeOllama
+    }
     if ($null -eq (Get-OllamaModels)) {
         Invoke-Compose @("up", "-d", "--wait", "ollama")
     }
@@ -142,6 +166,8 @@ function Invoke-WithLocalEnv {
         }
 
         $env:ORCHESTRATOR_PORT = if ($env:ORCHESTRATOR_HOST_PORT) { $env:ORCHESTRATOR_HOST_PORT } else { "3000" }
+        # So este computador acessa; no container quem limita e o Compose.
+        $env:ORCHESTRATOR_HOST = "127.0.0.1"
         $env:HF_HOME = Join-Path $DevDir "hf"
         $env:TRANSFORMERS_CACHE = Join-Path $env:HF_HOME "hub"
         $env:PYTHONPATH = "$OrchestratorDir;$AgentsDir"
@@ -265,6 +291,13 @@ function Wait-Service {
     Write-Host "$Service pronto."
 }
 
+function Open-Page {
+    if ($Open) {
+        Write-Host "Login no navegador: $env:AUTH_BOOTSTRAP_ADMIN_EMAIL (a senha esta em AUTH_BOOTSTRAP_ADMIN_PASSWORD, no .env)."
+        Start-Process (Get-OrchestratorBaseUrl)
+    }
+}
+
 function Start-Services {
     Invoke-WithLocalEnv {
         Start-DevService
@@ -277,6 +310,17 @@ switch ($Command) {
         Invoke-Setup
     }
     "up" {
+        $envFile = Join-Path $Root ".env"
+        if (-not (Test-Path -LiteralPath $envFile)) {
+            Copy-Item -LiteralPath (Join-Path $Root ".env.example") -Destination $envFile
+            Write-Host "Criado o .env a partir do .env.example."
+        }
+        Import-ProjectEnv
+        # Subir de novo interromperia uma geracao em andamento.
+        if ($Open -and (Get-DevProcess $Service) -and (Test-ServiceReady)) {
+            Open-Page
+            return
+        }
         if (-not (Test-Path $OrchestratorPython)) {
             Invoke-Setup
         }
@@ -285,6 +329,7 @@ switch ($Command) {
             Invoke-Checked $OrchestratorDir $OrchestratorPython @("-m", "app.database.cli", "bootstrap")
         }
         Start-Services
+        Open-Page
     }
     "restart" {
         Start-Services
@@ -308,6 +353,7 @@ switch ($Command) {
             Initialize-Docker
             Invoke-Compose @("stop", "postgres", "ollama")
             Stop-DevService "wsl"
+            Stop-DevService "ollama"
         }
     }
 }

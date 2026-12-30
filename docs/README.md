@@ -19,6 +19,7 @@ Este diretorio centraliza a documentacao do projeto e o historico da implementac
 - [Manual para testar a plataforma](./manual-de-teste.md)
 - [Infra local e operacao](./infra-local.md)
 - [ADR 0001: passos no mesmo processo, sem RabbitMQ](./adr/0001-passos-no-mesmo-processo.md)
+- [ADR 0002: tela servida pelo orquestrador, sem build](./adr/0002-tela-servida-pelo-orquestrador.md)
 - [Plano de acao do MVP](./plano-de-acao-mvp.md)
 - [Questionario de decisoes do MVP](./questionario-decisoes-mvp.md)
 - [Build guide completo](./ai-content-engine-steps.md)

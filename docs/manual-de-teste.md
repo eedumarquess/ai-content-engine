@@ -1,267 +1,141 @@
 # Manual para testar a plataforma
 
-O AI Content Engine não tem tela. Você usa a API pelo PowerShell: pede um post sobre um tema, acompanha a geração e, se quiser, informa o desempenho do post para as próximas gerações levarem em conta.
+Você pede um post sobre um tema, acompanha a geração, lê o resultado e, se quiser, informa o desempenho do post para os próximos levarem em conta. Tudo pela tela, no navegador.
 
-Cada geração passa por dois passos: `content` escreve o post e `review` revisa.
-
-Todos os comandos são para o PowerShell, na raiz do repositório.
+Cada post passa por dois passos: **Escrita** e **Revisão**.
 
 ## 1. Antes da primeira vez
 
 Você precisa de:
 
-- **Docker**, no Windows ou dentro do WSL (só o Postgres roda nele);
+- **Docker**, no Windows ou dentro do WSL (só o banco roda nele);
 - **Python** com o `uv`: `python -m pip install --user uv`;
 - **Ollama** instalado no Windows, para usar a placa de vídeo.
 
-Crie o `.env`, se ainda não existir:
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
-
-Se a porta 5432 já estiver em uso, troque o número em `POSTGRES_HOST_PORT` e em `DATABASE_URL_LOCAL` no `.env`.
+Se a porta 5432 já estiver em uso, copie `.env.example` para `.env` e troque o número em `POSTGRES_HOST_PORT` e em `DATABASE_URL_LOCAL`.
 
 ## 2. Ligar
 
-**Abra o Ollama primeiro** (menu Iniciar > Ollama). Sem ele, o script tenta subir um Ollama em Docker, que baixa vários gigabytes e roda sem a placa de vídeo.
+Dê dois cliques em **`iniciar.cmd`**, na pasta do projeto. Ele liga o banco, o Ollama e a aplicação, e abre a tela no navegador. Na primeira vez ele instala as dependências e baixa os modelos, o que demora bastante; depois leva cerca de meio minuto.
 
-```powershell
-.\scripts\dev.ps1 up
-```
+O navegador pede usuário e senha. São os de `AUTH_BOOTSTRAP_ADMIN_EMAIL` e `AUTH_BOOTSTRAP_ADMIN_PASSWORD` no `.env`; se você não mudou, `local-admin@example.com` e `change-me`.
 
-Na primeira vez ele instala as dependências e baixa os modelos, o que demora bastante. Está pronto quando aparecer `orchestrator pronto.`
+No topo da tela devem aparecer **Banco no ar**, **Ollama no ar** e **Modelos 3 de 3**.
 
-Confira:
+Se já estiver ligado, o `iniciar.cmd` só abre a tela. O endereço é <http://127.0.0.1:3000> e só funciona neste computador.
 
-```powershell
-.\scripts\test-health.ps1
-```
+## 3. Gerar um post
 
-Deve terminar com `Health checks concluido com sucesso.`
+1. Clique em **Novo post**.
+2. Escreva o tema, por exemplo "Como reduzir alucinação em um sistema de RAG", e escolha a plataforma e o formato.
+3. Clique em **Gerar post**.
 
-## 3. Teste rápido (um comando)
+A tela mostra o passo atual e o tempo. Leva de 30 segundos a alguns minutos, e o primeiro depois de ligar é o mais lento. Você pode pedir outro post ou fechar a página: a geração continua.
 
-```powershell
-.\scripts\test-mvp-flow.ps1 -TimeoutSeconds 600
-```
-
-Ele pede um post, espera ficar pronto, confere os dois passos e registra um desempenho de exemplo. Deve terminar com `MVP flow concluido com sucesso.`
-
-Uma geração leva de 30 segundos a alguns minutos. A primeira depois de ligar é a mais lenta, e gerações que ficaram pela metade na última vez voltam a rodar antes das novas.
-
-## 4. Teste passo a passo
-
-### 4.1 Preparar a sessão
-
-Cole uma vez em cada janela nova do PowerShell. O e-mail e a senha são os de `AUTH_BOOTSTRAP_ADMIN_EMAIL` e `AUTH_BOOTSTRAP_ADMIN_PASSWORD` no `.env`; troque abaixo se os seus forem outros.
-
-```powershell
-$base = "http://127.0.0.1:3000"
-$token = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("local-admin@example.com:change-me"))
-$headers = @{ Authorization = "Basic $token" }
-$preset = "c7d7f8a1-5e54-4fb3-9a9a-0c0a9fd0f7d1"
-
-function Enviar($rota, $corpo) {
-    $bytes = [Text.Encoding]::UTF8.GetBytes(($corpo | ConvertTo-Json -Depth 5))
-    Invoke-RestMethod -Method Post -Uri "$base$rota" -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bytes
-}
-
-function Consultar($rota) {
-    Invoke-RestMethod -Uri "$base$rota" -Headers $headers
-}
-
-function Aguardar($id) {
-    do {
-        Start-Sleep -Seconds 5
-        $g = Consultar "/generations/$id"
-        Write-Host $g.status
-    } while ($g.status -eq "queued" -or $g.status -eq "running")
-    $g
-}
-```
-
-### 4.2 Pedir um post
-
-```powershell
-$pedido = @{
-    topic = "Como reduzir alucinação em um sistema de RAG"
-    platform = "linkedin"
-    format = "thread"
-    pipeline_preset_id = $preset
-}
-$ack = Enviar "/generate-content" $pedido
-$ack
-```
-
-A resposta vem na hora, com `status` igual a `queued` e um `generation_id`. O texto ainda não existe: ele é gerado em segundo plano.
-
-### 4.3 Acompanhar e ler o resultado
-
-```powershell
-$g = Aguardar $ack.generation_id
-$g.result.post | Format-List
-$g.metadata.steps | Format-Table name, status, attempt_count, model, latency_ms, repair_attempts
-```
-
-O esperado é `completed`, com `hook`, `body` e `cta` preenchidos e os dois passos `completed`.
-
-Na tabela, `attempt_count` acima de 1 quer dizer que o passo precisou de nova tentativa, e `repair_attempts` acima de 0 que a resposta do modelo veio fora do formato e foi consertada.
-
-O que avaliar no texto:
+O esperado é **Pronto**, com gancho, texto e chamada final. O que avaliar:
 
 - fala do tema pedido?
-- tem um gancho, um desenvolvimento com exemplo concreto e um chamado no final?
+- tem um desenvolvimento com exemplo concreto?
 - está em português, sem inventar número ou fato?
 
-### 4.4 Informar o desempenho do post
+**Revisado** e **Rascunho** mostram o texto depois e antes da revisão. **Copiar post** copia o que está na tela.
 
-```powershell
-Enviar "/performance-events" @{
-    generation_id = $ack.generation_id
-    platform = "linkedin"
-    post_id = "teste-1"
-    metrics = @{ likes = 40; comments = 12; shares = 5; impressions = 900; engagement_rate = 0.063 }
-}
-```
+Links e imagens sugeridos no carrossel são inventados pelo modelo: não existem.
 
-Deve responder `status` igual a `stored`. O `engagement_rate` vai de 0 a 1.
+## 4. Informar o desempenho
 
-### 4.5 Ver o desempenho sendo usado
+1. Na aba **Desempenho**, preencha curtidas, comentários, compartilhamentos e impressões. A taxa de engajamento é calculada na hora.
+2. Clique em **Registrar desempenho**. O esperado é **Registrado.**
+3. Gere outro post na mesma plataforma.
+4. No post novo, abra **Por dentro**: em **Material consultado** deve haver um item **Desempenho**, destacado.
 
-Peça um segundo post na mesma plataforma:
+Compare o gancho e a chamada final dos dois posts: o modelo pode copiá-los quase iguais, mesmo com o tema diferente.
 
-```powershell
-$pedido.topic = "Como medir a qualidade das respostas de um RAG"
-$ack2 = Enviar "/generate-content" $pedido
-$g2 = Aguardar $ack2.generation_id
-$g2.result.post | Format-List
-$g2.result.metadata.performance_context_used
-```
+## 5. Ver como o post foi feito
 
-A última linha deve mostrar `True`: o histórico de desempenho entrou no contexto do modelo. Compare o gancho e o chamado final com os do primeiro post: o modelo pode copiá-los quase iguais, mesmo com o tema diferente.
+A aba **Por dentro** mostra cada chamada ao modelo: tempo, tamanho, material consultado e o prompt enviado. Se o formato da resposta precisou de conserto, isso aparece ali. A resposta original do modelo só aparece quando não pôde ser aproveitada.
 
-## 5. Testar os erros
+## 6. Repetir e apagar
 
-Cole a função e depois os casos:
+- **Repetir pedido** abre o formulário preenchido com o mesmo tema.
+- **Apagar** pede confirmação e remove o post e o desempenho dele, que deixa de influenciar os próximos. Não dá para desfazer nem apagar um post que ainda está sendo gerado.
 
-```powershell
-function VerErro($bloco) {
-    try { & $bloco }
-    catch {
-        Write-Host ("HTTP {0}" -f [int]$_.Exception.Response.StatusCode)
-        Write-Host $_.ErrorDetails.Message
-    }
-}
-```
+## 7. Testar falhas
 
-```powershell
-# Senha errada: 401
-VerErro { Invoke-RestMethod -Uri "$base/generations/$($ack.generation_id)" -Headers @{ Authorization = "Basic eDp5" } }
+**Ollama fechado.** Feche o Ollama pelo ícone perto do relógio. Em até 10 segundos a tela avisa. Peça um post: ele deve terminar em **Falhou** depois de 3 tentativas, com a explicação. Abra o Ollama e clique em **Tentar de novo**.
 
-# Falta o tema: 400, campo "topic"
-VerErro { Enviar "/generate-content" @{ platform = "linkedin"; format = "thread"; pipeline_preset_id = $preset } }
-
-# Preset que não existe: 404
-VerErro { Enviar "/generate-content" @{ topic = "x"; platform = "linkedin"; format = "thread"; pipeline_preset_id = "00000000-0000-0000-0000-000000000000" } }
-
-# Geração que não existe: 404
-VerErro { Consultar "/generations/00000000-0000-0000-0000-000000000000" }
-
-# Métrica fora do limite: 400
-VerErro { Enviar "/performance-events" @{ platform = "linkedin"; metrics = @{ likes = 1; comments = 0; shares = 0; impressions = 10; engagement_rate = 5 } } }
-```
-
-## 6. Testar falhas
-
-### 6.1 Reinício no meio de uma geração
-
-```powershell
-$ack3 = Enviar "/generate-content" $pedido
-Start-Sleep -Seconds 3
-.\scripts\dev.ps1 restart
-$g3 = Aguardar $ack3.generation_id
-$g3.metadata.steps | Format-Table name, status, attempt_count
-```
-
-A geração deve continuar sozinha e terminar `completed`, com o passo interrompido em `attempt_count` 2. Cada passo tem 3 tentativas: interromper a terceira deixa a geração `failed`.
-
-### 6.2 Modelo fora do ar
-
-Feche o Ollama e peça um post:
-
-```powershell
-Get-Process ollama* | Stop-Process
-$ack4 = Enviar "/generate-content" $pedido
-$g4 = Aguardar $ack4.generation_id
-$g4.errors
-$g4.metadata.steps | Format-Table name, status, attempt_count
-```
-
-A geração deve terminar `failed`, com o passo `content` em `dlq` (esgotou as tentativas) após 3 tentativas.
-
-**Abra o Ollama de novo** antes de continuar.
-
-## 7. Olhar por dentro
-
-Log da aplicação:
-
-```powershell
-.\scripts\dev.ps1 logs
-```
-
-Chamadas ao modelo de uma geração, com o erro quando houve (se o Docker for o do Windows, tire o `wsl --exec`):
-
-```powershell
-$sql = "select agent_name, model, tokens_in, tokens_out, latency_ms, left(error_json::text, 200) as erro from llm_traces where generation_id = '$($ack.generation_id)' order by created_at"
-wsl --exec docker exec ai-content-engine-postgres-1 psql -U app -d ai_content_engine -c $sql
-```
-
-Testes automatizados:
-
-```powershell
-.\scripts\dev.ps1 test
-```
-
-Todos devem passar.
+**Aplicação reiniciada no meio.** Peça um post e, durante a escrita, rode `.\scripts\dev.ps1 restart` no PowerShell. A tela avisa que a aplicação não responde, volta sozinha e a geração termina, com o passo interrompido na 2ª tentativa. Cada passo tem 3 tentativas: interromper a terceira deixa o post em **Falhou**.
 
 ## 8. Desligar
 
-```powershell
-.\scripts\dev.ps1 down -Infra
-```
-
-Os dados ficam guardados para a próxima vez. O Ollama você fecha pelo ícone perto do relógio.
+Dê dois cliques em **`parar.cmd`**. Os posts ficam guardados. Ele fecha o Ollama só se foi o `iniciar.cmd` que abriu.
 
 ## Problemas comuns
 
 | O que aparece | O que fazer |
 |---|---|
 | `Nenhum Docker respondeu` | Abra o Docker Desktop, ou confira o serviço `docker` dentro do WSL. |
-| O script baixa o `ollama/ollama` | O Ollama do Windows estava fechado. Interrompa com Ctrl+C, abra o Ollama e rode de novo. |
-| `Timeout aguardando a geracao` no teste rápido | A geração continua rodando. Espere terminar e rode o teste de novo. |
-| `orchestrator nao ficou pronto` | Veja `.\scripts\dev.ps1 logs`. A causa mais comum é a porta 3000 ocupada. |
-| Geração parada em `running` por muitos minutos | Rode `ollama ps`: a coluna `PROCESSOR` deve mostrar GPU. Em CPU, a chamada ao modelo estoura o limite de 120 s. |
-| Geração `failed` | Veja os `errors` da resposta. Para o erro de cada chamada ao modelo, rode a consulta da seção 7 com o id dessa geração. |
-| "A execução de scripts foi desabilitada" | Rode `Set-ExecutionPolicy -Scope Process Bypass` naquela janela. |
+| O script baixa o `ollama/ollama` | O Ollama não está instalado no Windows. Interrompa com Ctrl+C, instale e abra o `iniciar.cmd` de novo. |
+| `orchestrator nao ficou pronto` | A causa mais comum é a porta 3000 ocupada. Veja `.\scripts\dev.ps1 logs`. |
+| "A aplicação não está respondendo" | Abra o `iniciar.cmd`. |
+| O navegador pede a senha de novo | Usuário ou senha errados. Confira o `.env`. |
+| Post em **Gerando** por muitos minutos, ou "O modelo demorou demais" | Rode `ollama ps`: a coluna `PROCESSOR` deve mostrar GPU. Em CPU, a chamada ao modelo passa do limite de 120 segundos. |
+| Outro **Falhou** | Abra **Detalhe técnico** e, abaixo, **Chamadas ao modelo**. |
 
 ## O que a plataforma ainda não faz
 
-- Não tem tela nem cadastro de usuários: há um só usuário, o do `.env`.
-- Não há rota para cadastrar persona ou material de referência: eles vêm de `orchestrator/app/database/seed_documents.json`.
-- `persona_id` é aceito, mas não escolhe a persona usada (issue #4).
+- Não publica em rede social; ela só devolve o texto.
+- Não tem cadastro de usuários: há um só, o do `.env`.
+- Não tem cadastro de persona nem de material de referência: eles vêm de `orchestrator/app/database/seed_documents.json`.
+- Pela API, `persona_id` é aceito, mas não escolhe a persona usada (issue #4).
 - Os prompts v2 existem, mas não são usados (issue #3).
-- O sistema não publica nada em rede social; ele só devolve o texto.
 
 ## Roteiro de conferência
 
 | # | Teste | Esperado |
 |---|---|---|
-| 1 | `test-health.ps1` | sucesso |
-| 2 | Pedir um post (4.2 e 4.3) | `completed`, post completo |
-| 3 | Informar desempenho (4.4) | `stored` |
-| 4 | Segundo post (4.5) | `performance_context_used` = `True` |
-| 5 | Erros (5) | 401, 400, 404, 404, 400 |
-| 6 | Reinício (6.1) | `completed` |
-| 7 | Ollama fechado (6.2) | `failed`, `content` em `dlq` |
-| 8 | `dev.ps1 test` | todos passam |
+| 1 | Ligar (2) | Banco, Ollama e 3 modelos no ar |
+| 2 | Gerar um post (3) | **Pronto**, com gancho, texto e chamada final |
+| 3 | Informar desempenho (4) | **Registrado.** |
+| 4 | Segundo post (4) | item **Desempenho** no material consultado |
+| 5 | Apagar um post (6) | some do histórico |
+| 6 | Ollama fechado (7) | aviso no topo e **Falhou** com explicação |
+| 7 | Reinício no meio (7) | **Pronto**, com o passo na 2ª tentativa |
+
+## Apêndice: pelo PowerShell
+
+Na raiz do repositório. Se aparecer "A execução de scripts foi desabilitada", rode antes `Set-ExecutionPolicy -Scope Process Bypass` naquela janela.
+
+```powershell
+.\scripts\dev.ps1 up                    # liga (-Open abre a tela)
+.\scripts\dev.ps1 logs                  # log da aplicação
+.\scripts\dev.ps1 test                  # testes automatizados
+.\scripts\test-health.ps1               # confere banco, Ollama e modelos
+.\scripts\test-mvp-flow.ps1 -TimeoutSeconds 600   # gera um post e registra um desempenho
+.\scripts\dev.ps1 down -Infra           # desliga
+```
+
+O `test-mvp-flow.ps1` deixa um post e um desempenho de exemplo no histórico. Apague pela tela para não influenciar os próximos.
+
+Para chamar a API direto:
+
+```powershell
+$base = "http://127.0.0.1:3000"
+$token = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("local-admin@example.com:change-me"))
+$headers = @{ Authorization = "Basic $token" }
+
+$pedido = @{
+    topic = "Como reduzir alucinação em um sistema de RAG"
+    platform = "linkedin"
+    format = "thread"
+    pipeline_preset_id = "c7d7f8a1-5e54-4fb3-9a9a-0c0a9fd0f7d1"
+} | ConvertTo-Json
+$ack = Invoke-RestMethod -Method Post -Uri "$base/generate-content" -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($pedido))
+
+# Repita até o status ser completed ou failed
+$g = Invoke-RestMethod -Uri "$base/generations/$($ack.generation_id)" -Headers $headers
+$g.status
+$g.result.post | Format-List
+```
+
+As rotas estão no [README](../README.md#credenciais-e-endpoints).

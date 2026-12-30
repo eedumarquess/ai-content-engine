@@ -87,6 +87,8 @@ class FakeRepository:
     def __init__(self, initial: dict | None = None) -> None:
         self.generation = initial
         self.calls: list[str] = []
+        self.listed: list[dict] = []
+        self.activity: tuple[list[dict], list[dict]] = ([], [])
 
     @asynccontextmanager
     async def connect(self):
@@ -107,6 +109,18 @@ class FakeRepository:
         if row and row["id"] == generation_id and row["user_id"] == user_id:
             return copy.deepcopy(row)
         return None
+
+    async def list_generations_for_user(self, _user_id, *, limit, offset):
+        return self.listed[offset : offset + limit]
+
+    async def find_activity(self, _generation_id):
+        return self.activity
+
+    async def delete_finished_generation(self, generation_id, user_id):
+        row = await self.find_generation_for_user(generation_id, user_id)
+        if row and row["status"] in ("completed", "failed"):
+            self.generation = None
+        return row["status"] if row else None
 
     async def find_generation_by_id(self, _connection, generation_id):
         row = self.generation
